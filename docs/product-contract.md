@@ -1,0 +1,233 @@
+# Product contract
+
+For teams building a product behind the gateway: topr, Blndr or a third party. It says what your
+product receives and what it must do. It describes what the gateway and identity do today; the design is in
+[system-guide.html](system-guide.html).
+
+A product is an HTTPS service on a Lambda function URL. Users reach it only through the gateway, and
+identity tells it about users with events. The gateway checks who the user is. **What that user may do in
+your product is yours to decide.**
+
+## You must
+
+1. Expose your function URL with `AWS_IAM` auth only.
+2. Grant invoke to the AWS identity of the gateway (and of the event relay, if you take events), and to
+   nobody else.
+3. Take the user from `X-User-Id`, and trust no other request header about who the user is.
+4. Never handle passwords, sessions or access tokens. Do not ask your clients to send them in a body,
+   query string or header of your own.
+5. Do your own authorisation. Reaching you does not mean the user was approved for anything.
+6. If you take events: accept repeats, in any order, and keep user requests away from the event handler.
+
+## Setting up
+
+| What           | Value                                                                      |
+| -------------- | -------------------------------------------------------------------------- |
+| Auth type      | `AWS_IAM`                                                                  |
+| Region         | The one the gateway and relay sign for (`AWS_REGION`). Ask the operator.   |
+| Product URL    | Your function URL's origin, with no path or query. Set as `<NAME>_URL`.    |
+| Events URL     | Optional. Must have the path `/_portl/events`. Set as `<NAME>_EVENTS_URL`. |
+| Who may invoke | The gateway's and relay's IAM principal. Ask the operator for the ARN(s).  |
+
+A function URL needs both `lambda:InvokeFunctionUrl` and `lambda:InvokeFunction`. If your function is in a
+different AWS account from that principal, grant both on your function (and the operator must allow both on
+their side):
+
+```sh
+aws lambda add-permission --function-name <function> \
+    --statement-id portl-url --action lambda:InvokeFunctionUrl \
+    --principal <arn> --function-url-auth-type AWS_IAM
+aws lambda add-permission --function-name <function> \
+    --statement-id portl-invoke --action lambda:InvokeFunction \
+    --principal <arn> --invoked-via-function-url
+```
+
+`AWS_IAM` lets in every principal that has been granted invoke, including ones in your own account with a
+broad IAM policy. Any of them can set `X-User-Id` to anyone, or send you made-up events.
+
+### Being added to the gateway
+
+| Product  | Prefix   |
+| -------- | -------- |
+| topr | `/pay`   |
+| blndr    | `/blndr` |
+
+A new product is a change on our side: its name in `PRODUCTS` (`packages/auth-contract`), its prefix in
+`packages/gateway/src/routes.ts`, `<NAME>_URL` (and `<NAME>_EVENTS_URL`) in the environment and in
+`compose.yaml`, invoke permission in the gateway's and relay's IAM policy, and a redeploy of the gateway and
+identity.
+
+## Requests
+
+`/<prefix>/anything` reaches you as `/anything`, and `/<prefix>` alone as `/`. Method and body arrive as
+sent.
+
+- `.` and `..` segments are resolved before routing.
+- The query string is re-encoded: `a+b` arrives as `a%20b` (send a literal plus as `%2B`), `flag` arrives as
+  `flag=`, and parameters with an empty name are dropped. Order and repeats are kept.
+- A path containing `_portl` in any case, plain or percent-encoded once or twice, is answered 404 by the
+  gateway. Do not use it in your own routes.
+- A body may be at most 6 MB (6 × 1024 × 1024 bytes).
+- WebSockets are not supported.
+
+### Headers you can trust
+
+| Header             | Value                                                                   |
+| ------------------ | ----------------------------------------------------------------------- |
+| `X-User-Id`        | The user's id in identity. Always present on a user's request.          |
+| `X-Email-Verified` | `true` or `false`, as it was when the access token was issued.          |
+| `X-Request-Id`     | A UUID made by the gateway for this request. Log it to trace a request. |
+
+The gateway removes whatever the client sent under these names, including spellings with `_` for `-`. In a
+function URL event, header names are lower-case (`x-user-id`).
+
+### Headers that are removed
+
+`Authorization` and `Cookie` (so you never see a token or session), `Host`, `Forwarded`, `X-Forwarded-*`,
+`X-Real-IP`, `X-Amz-*`, `Content-Length` and `Expect` as the client sent them, and hop-by-hop headers.
+
+You therefore do not learn the client's IP address, or the public host and prefix the client used.
+
+### Headers that are the client's own
+
+Every other header passes through unchanged and is **untrusted**. That includes names that look official,
+such as `X-User-Email` or `X-Admin`, and ones some web frameworks act on, such as `X-Original-URL` and
+`X-Rewrite-URL`. Turn off any framework feature that takes the path or the user from a header.
+
+An `Authorization` header or `X-Amz-*` headers that you do see are the gateway's AWS signature, not the
+user's. Do not log them.
+
+## Users
+
+- `X-User-Id` is the one id for a person across all products. Treat it as an opaque, case-sensitive string
+  (today it starts with `usr_`). Key your data on it, not on the email.
+- **Emails are not verified.** Nothing sends verification mail yet, so `X-Email-Verified` is `false` for
+  everyone, and anyone can sign up with an address they do not own. Never link accounts, invite or grant
+  access by matching an email.
+- A user reaches you only if their access token's `aud` names your product. The user adds it themselves, so
+  this is **not an approval**: any signed-in user can open any product.
+- A token lasts 15 minutes and is not checked against the session. After sign-out, requests can keep
+  arriving for up to 15 minutes.
+- There is no user deletion, and no event for it.
+
+### What your client app does
+
+1. Sign the user up or in at `/auth` (see the [README](../README.md#identity)).
+2. Once per user and product: `POST /auth/open-product` with `{ "product": "<name>" }`.
+3. `GET /auth/token` with the session, after step 2, to get an access token.
+4. Send `Authorization: Bearer <token>` on every request to your prefix. On a 401, get a new token and retry
+   once.
+
+The gateway sends no CORS headers and answers a preflight to a product path with 401 without passing it on,
+so a browser app must be on the same origin as the API.
+
+## Responses
+
+Your status, headers and body go back to the client, except:
+
+- `Set-Cookie` is dropped (in a function URL response, that includes `cookies`).
+- `X-Request-Id` is replaced with the gateway's.
+- Hop-by-hop headers are dropped.
+- Redirects are passed on, not followed. `Location` is not rewritten, so include your public prefix in it
+  yourself.
+
+**Do not answer 401** for your own reasons: clients take it to mean "get a new token and send the request
+again". Use 403.
+
+Send your response headers within 30 s, or the client gets 504. The gateway gives up waiting, but your
+function may still finish the work, so make operations that matter safe to repeat.
+
+### Answered by the gateway, without reaching you (or instead of you)
+
+| Status | When                                                                            |
+| ------ | ------------------------------------------------------------------------------- |
+| 400    | The `Host` header is malformed.                                                 |
+| 401    | Missing, invalid or expired access token. Sent with `WWW-Authenticate: Bearer`. |
+| 403    | A valid token whose `aud` does not name your product.                           |
+| 404    | No such prefix, or the path contains `_portl`.                                  |
+| 413    | Body over 6 MB.                                                                 |
+| 429    | Over the rate limit. `Retry-After` says how many seconds to wait.               |
+| 500    | The gateway itself failed.                                                      |
+| 502    | You could not be reached. Your function may or may not have run.                |
+| 503    | The gateway has never been able to fetch identity's signing keys.               |
+| 504    | No response headers from you within 30 s.                                       |
+
+Their bodies are `{ "message": "..." }`. Your own statuses, including these same numbers, pass through.
+
+### Rate limits
+
+| Requests   | Counted per | Limit a minute |
+| ---------- | ----------- | -------------- |
+| `/pay/*`   | user id     | 120            |
+| `/blndr/*` | user id     | 120            |
+
+A new product also gets 120. Counting is in one-minute windows, so up to twice the limit can pass around a
+window boundary, and if Redis is down nothing is limited. Protect anything expensive yourself.
+
+## Events
+
+Subscribers get `user.created` when a user signs up and `user.updated` when their name or email changes.
+These are the only two types. Through today's API only the name can change.
+
+**Every subscriber gets every user's events**, whether or not that user has opened the product. Events carry
+names and emails: handle them as personal data.
+
+Each event is one `POST /_portl/events` with `Content-Type: application/json`, SigV4-signed. It has no
+`X-User-Id`, `X-Email-Verified` or `X-Request-Id`. In a function URL event, check `isBase64Encoded` before
+parsing the body.
+
+```json
+{
+    "eventId": "evt_3f0c9a1e5b7d4c2a8e6f1d0b9a8c7e6f",
+    "type": "user.created",
+    "userId": "usr_8f3k2",
+    "email": "sara@example.com",
+    "username": "sara",
+    "occurredAt": "2026-11-28T20:31:00.000Z"
+}
+```
+
+| Field        | Meaning                                                                                  |
+| ------------ | ---------------------------------------------------------------------------------------- |
+| `eventId`    | Unique per event, and the same on every retry and for every subscriber.                  |
+| `type`       | `user.created` or `user.updated`.                                                        |
+| `userId`     | The same value as `X-User-Id`.                                                           |
+| `email`      | Lower-cased, unique among users, **not verified**.                                       |
+| `username`   | The user's display name. Not unique. **Any string**: empty, very long, markup, newlines. |
+| `occurredAt` | When the change happened: ISO 8601, UTC, milliseconds.                                   |
+
+`email` and `username` are the values as of that change, not just what changed. (A user who existed before
+events were introduced has a `user.created` with the values they had at that point.)
+
+### Delivery
+
+- **Answer 2xx only once the event is stored.** Any 2xx marks it delivered to you, for good. In a function
+  URL handler, set `statusCode` explicitly: a JSON result without one counts as 200.
+- Anything else, including a redirect, or no answer within 10 s (cold start included), is retried after 5 s,
+  doubling to at most 15 minutes, with no last attempt.
+- Delivery is **at least once**: accept a repeated `eventId`.
+- There is **no ordering**. A `user.updated` can arrive before that user's `user.created`. For either type,
+  create the user if you do not have them, and overwrite only if `occurredAt` is newer than what you stored.
+- Expect several deliveries at once.
+- When you start subscribing, you are sent all earlier events.
+- Delivery normally starts right after the change. It is not guaranteed: do not assume the event has arrived
+  when the user's first request does. Handle an `X-User-Id` you have not seen.
+
+### Keep users away from the event handler
+
+The gateway signs user requests with credentials your function accepts, so the signature alone does not
+tell you a request came from the relay. The path does: the gateway forwards no path containing `_portl`.
+
+- Run the event handler only for `POST` on exactly `/_portl/events`. No aliases, rewrites or prefix matches.
+- Do not decode the path again before routing, and never take the path from a header.
+- Also reject any request there that has `X-User-Id`. Every request the gateway forwards has it and no event
+  does.
+
+## Trying it locally
+
+The [Compose stack](../README.md#the-whole-stack-in-compose) runs everything with a stub product
+(`packages/stub-product`) behind both prefixes. It answers each request with what it received, so you can
+see your requests as your product would. It checks signatures as `AWS_IAM` auth would. It is a stand-in:
+**nothing here has been run against a real Lambda function URL yet.** Statements about Lambda itself (the
+permissions, the event and result formats) come from AWS's documentation and Lambda's behaviour as we
+understand it.
