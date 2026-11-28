@@ -1,5 +1,6 @@
 import { createApp } from './app.ts';
 import { createAuth } from './auth.ts';
+import { startSessionCleanup } from './cleanup.ts';
 import { loadConfig } from './config.ts';
 import { createPool } from './db.ts';
 import { createRelay } from './relay.ts';
@@ -12,6 +13,7 @@ const server = Bun.serve({ port: config.port, fetch: app.fetch, development: fal
 
 console.log(`[identity] listening on port ${server.port}`);
 relay?.start();
+startSessionCleanup(pool);
 console.log(
     relay
         ? `[identity] publishing user events to ${config.relay?.brokers.join(', ')}`

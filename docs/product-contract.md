@@ -85,13 +85,19 @@ function URL event, header names are lower-case (`x-user-id`).
 `Authorization` and `Cookie` (so you never see a token or session), `Host`, `Forwarded`, `X-Forwarded-*`,
 `X-Real-IP`, `X-Amz-*`, `Content-Length` and `Expect` as the client sent them, and hop-by-hop headers.
 
+Headers that some frameworks use to override the path or host are removed too, including spellings with `_`
+for `-`: `X-Original-URL`, `X-Original-URI`, `X-Original-Path`, `X-Original-Host`, `X-Rewrite-URL`,
+`X-Override-URL`, `X-Request-URI`, `X-Envoy-Original-Path`, `X-Matched-Path`, `X-Invoke-Path`,
+`X-Script-Name`, `X-Host` and `X-HTTP-Host-Override`.
+
 You therefore do not learn the client's IP address, or the public host and prefix the client used.
 
 ### Headers that are the client's own
 
 Every other header passes through unchanged and is **untrusted**. That includes names that look official,
-such as `X-User-Email` or `X-Admin`, and ones some web frameworks act on, such as `X-Original-URL` and
-`X-Rewrite-URL`. Turn off any framework feature that takes the path or the user from a header.
+such as `X-User-Email` or `X-Admin`. The list of override headers above cannot cover every framework, and
+method overrides such as `X-HTTP-Method-Override` are not removed. Turn off any framework feature that takes
+the path, method or user from a header.
 
 An `Authorization` header or `X-Amz-*` headers that you do see are the gateway's AWS signature, not the
 user's. Do not log them.

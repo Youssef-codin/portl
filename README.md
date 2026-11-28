@@ -88,9 +88,37 @@ requests that are not correctly signed, as AWS would. `bun run stub:build` write
 | `GET /auth/list-sessions`                                               | the user's sessions                           |
 | `POST /auth/revoke-session`, `revoke-other-sessions`, `revoke-sessions` | ends others                                   |
 | `GET /.well-known/jwks.json`                                            | the public signing keys                       |
+| `POST /auth/sign-in/social`                                             | [Google login](#google-login), when on        |
+| `GET /auth/callback/google`                                             | where Google sends the browser back           |
+| `POST /auth/link-social`                                                | adds Google to the signed-in account          |
+
+Identity deletes expired sessions when it starts and then nightly at 03:00 UTC.
 
 Only web apps are supported. The session is the `httpOnly` cookie set at sign-up or sign-in. The `token`
 in those responses is not accepted on its own.
+
+Rotating the signing keys, `BETTER_AUTH_SECRET` and the AWS keys is in
+[docs/key-rotation.md](docs/key-rotation.md).
+
+### Google login
+
+Off unless `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are both set. It has only been tested against a
+stand-in for Google.
+
+In Google's console, create an OAuth client of type "Web application" with the redirect URI
+`<BETTER_AUTH_URL>/callback/google`. If ID tokens are issued to other client ids, list those too,
+comma-separated, after the web one.
+
+- **Redirect:** `POST /auth/sign-in/social` with `{ "provider": "google", "callbackURL": "..." }` and send the
+  browser to the `url` in the response. Google returns it to identity, which sets the session cookie and
+  redirects to `callbackURL` (which must be on the API's origin or in `TRUSTED_ORIGINS`).
+- **ID token:** sign in with Google's library on the page, then `POST /auth/sign-in/social` with
+  `{ "provider": "google", "idToken": { "token": "..." } }`. The response sets the session cookie.
+
+A Google sign-in **does not join** an existing password account with the same email, because nobody has
+proved that the password account's owner holds the address. It fails with `account_not_linked` (redirect) or
+401 (ID token). The user signs in with the password and adds Google with `POST /auth/link-social`, which takes the
+same body as above. Google's own tokens are not stored.
 
 ## Events
 
