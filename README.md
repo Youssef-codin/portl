@@ -11,12 +11,41 @@ cp .env.example .env
 # set BETTER_AUTH_SECRET in .env
 docker compose up -d redis postgres
 bun run identity:migrate
-bun run identity:dev
+bun run identity:dev   # :3001
+bun run stub:dev       # :3002, in another terminal
+bun run gateway:dev    # :3000, in another terminal
 bun lint && bun typecheck && bun run test
 ```
 
 Local Postgres listens on port 5433. The tests create and drop their own databases on it; set
 `TEST_DATABASE_URL` to use another server.
+
+## Gateway
+
+The one front door. Clients talk to it only.
+
+| Path                     | Needs                                 | Goes to                        |
+| ------------------------ | ------------------------------------- | ------------------------------ |
+| `/auth/*`                | whatever identity asks for            | identity, path unchanged       |
+| `/.well-known/jwks.json` | nothing                               | identity                       |
+| `/pay/*`                 | access token with `nexuspay` in `aud` | `NEXUSPAY_URL`, prefix removed |
+| `/blndr/*`               | access token with `blndr` in `aud`    | `BLNDR_URL`, prefix removed    |
+
+A bad or missing token is 401, a token for another product 403. Every response carries `X-Request-Id`,
+which is also in the gateway's log line.
+
+A product receives `X-User-Id`, `X-Email-Verified` and `X-Request-Id`, set by the gateway, and never the
+access token or cookies. `Set-Cookie` from a product is dropped. Requests to products are SigV4-signed for
+a Lambda function URL with `AWS_IAM` auth.
+
+To add a product: its name in `PRODUCTS` (auth-contract), its prefix in `gateway/src/routes.ts`, and
+`<NAME>_URL` in the environment.
+
+## Stub product
+
+`packages/stub-product` echoes what a product receives. `bun run stub:dev` serves it locally and rejects
+requests that are not correctly signed, as AWS would. `bun run stub:build` writes the Lambda bundle to
+`dist/stub/index.mjs` (handler `index.handler`).
 
 ## Identity
 

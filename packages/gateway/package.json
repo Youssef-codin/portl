@@ -5,5 +5,15 @@
     "exports": "./src/index.ts",
     "scripts": {
         "typecheck": "tsc --noEmit"
+    },
+    "dependencies": {
+        "@portl/auth-contract": "workspace:*",
+        "@smithy/hash-node": "^4.5.2",
+        "@smithy/signature-v4": "^5.7.5",
+        "hono": "^4.13.23",
+        "jose": "^6.2.18"
+    },
+    "devDependencies": {
+        "@portl/stub-product": "workspace:*"
     }
 }
