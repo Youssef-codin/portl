@@ -8,6 +8,8 @@ export interface Config {
     /** The `iss` of access tokens: identity's public URL. */
     issuer: string;
     upstreams: Record<Product, string>;
+    /** Holds the rate-limit counters that all gateways share. */
+    redisUrl: string;
     aws: AwsCredentials;
     /** A proxy is in front, so the client's address is the last X-Forwarded-For entry. */
     trustProxy: boolean;
@@ -39,6 +41,7 @@ export function loadConfig(env: Env = process.env): Config {
         upstreams: Object.fromEntries(
             PRODUCTS.map((product) => [product, origin(env, `${product.toUpperCase()}_URL`)]),
         ) as Record<Product, string>,
+        redisUrl: required(env, 'REDIS_URL'),
         aws: {
             region: required(env, 'AWS_REGION'),
             accessKeyId: required(env, 'AWS_ACCESS_KEY_ID'),
