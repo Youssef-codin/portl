@@ -1,0 +1,42 @@
+import { AUTH_BASE_PATH } from '@portl/auth-contract';
+
+export interface Config {
+    databaseUrl: string;
+    secret: string;
+    /** Public URL of identity, also the token issuer. */
+    baseUrl: string;
+    trustedOrigins: string[];
+    port: number;
+    rateLimit: boolean;
+}
+
+type Env = Record<string, string | undefined>;
+
+function required(env: Env, name: string): string {
+    const value = env[name];
+    if (!value) throw new Error(`${name} is not set`);
+    return value;
+}
+
+export function loadConfig(env: Env = process.env): Config {
+    const secret = required(env, 'BETTER_AUTH_SECRET');
+    if (secret.length < 32) throw new Error('BETTER_AUTH_SECRET must be at least 32 characters');
+
+    // The gateway compares `iss` byte for byte, so the value is checked rather than normalised.
+    const baseUrl = required(env, 'BETTER_AUTH_URL');
+    if (new URL(baseUrl).pathname !== AUTH_BASE_PATH || !baseUrl.endsWith(AUTH_BASE_PATH)) {
+        throw new Error(`BETTER_AUTH_URL must end in ${AUTH_BASE_PATH}`);
+    }
+
+    return {
+        databaseUrl: required(env, 'DATABASE_URL'),
+        secret,
+        baseUrl,
+        trustedOrigins: (env.TRUSTED_ORIGINS ?? '')
+            .split(',')
+            .map((origin) => origin.trim())
+            .filter(Boolean),
+        port: Number(env.IDENTITY_PORT || 3001),
+        rateLimit: true,
+    };
+}

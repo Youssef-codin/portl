@@ -13,6 +13,21 @@ concurrency:
 jobs:
     check:
         runs-on: ubuntu-latest
+        services:
+            postgres:
+                image: postgres:17-alpine
+                env:
+                    POSTGRES_USER: portl
+                    POSTGRES_PASSWORD: portl
+                    POSTGRES_DB: portl
+                ports:
+                    # The port compose.override.yaml uses locally.
+                    - 5433:5432
+                options: >-
+                    --health-cmd "pg_isready -U portl"
+                    --health-interval 5s
+                    --health-timeout 5s
+                    --health-retries 10
         steps:
             - uses: actions/checkout@v6
               with:
