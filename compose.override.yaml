@@ -1,5 +1,42 @@
 # Local development only. Production uses Neon and publishes no Redis port.
+# Values are fixed here so that real ones in .env are not used by a local stack.
+
+x-local-aws: &local-aws
+    AWS_REGION: us-east-1
+    AWS_ACCESS_KEY_ID: local
+    AWS_SECRET_ACCESS_KEY: local-only-not-a-real-key
+    AWS_SESSION_TOKEN: ""
+
+x-local-gateway: &local-gateway
+    environment:
+        <<: *local-aws
+        BETTER_AUTH_URL: https://${API_DOMAIN:-localhost}/auth
+        NEXUSPAY_URL: http://stub:3002
+        BLNDR_URL: http://stub:3002
+
 services:
+    gateway-1: *local-gateway
+    gateway-2: *local-gateway
+
+    identity:
+        depends_on:
+            - postgres
+        environment:
+            DATABASE_URL: postgres://portl:portl@postgres:5432/portl
+            BETTER_AUTH_URL: https://${API_DOMAIN:-localhost}/auth
+
+    stub:
+        build:
+            context: .
+            dockerfile: infra/Dockerfile
+            args:
+                PACKAGE: stub-product
+        init: true
+        environment:
+            <<: *local-aws
+            STUB_HOST: 0.0.0.0
+            STUB_PORT: "3002"
+
     redis:
         ports:
             - "127.0.0.1:6379:6379"
