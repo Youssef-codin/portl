@@ -1,0 +1,3 @@
+{$API_DOMAIN} {
+	respond "portl: no gateway yet" 503
+}

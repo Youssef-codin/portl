@@ -1,0 +1,14 @@
+# Local development only. Production uses Neon and publishes no Redis port.
+services:
+    redis:
+        ports:
+            - "127.0.0.1:6379:6379"
+
+    postgres:
+        image: postgres:17-alpine
+        environment:
+            POSTGRES_USER: portl
+            POSTGRES_PASSWORD: portl
+            POSTGRES_DB: portl
+        ports:
+            - "127.0.0.1:5432:5432"

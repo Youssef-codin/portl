@@ -1,0 +1,26 @@
+name: ci
+
+on:
+    push:
+        branches: [main]
+    # No branch filter: stacked PRs target other branches.
+    pull_request:
+
+concurrency:
+    group: ci-${{ github.ref }}
+    cancel-in-progress: true
+
+jobs:
+    check:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  persist-credentials: false
+            - uses: oven-sh/setup-bun@v2
+              with:
+                  bun-version: latest
+            - run: bun install --frozen-lockfile
+            - run: bun lint
+            - run: bun typecheck
+            - run: bun run test

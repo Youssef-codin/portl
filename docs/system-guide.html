@@ -1,0 +1,424 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>NexusPay + Blndr Gateway</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column, a full-width system map up top, then the journey and each piece in order. */
+:root {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --fg: #16202b;
+  --muted: #566372;
+  --line: #d6dde5;
+  --accent: #0b6e8a;
+  --accent-soft: #e2f1f5;
+  --vps: #eef3f8;
+  --aws: #fbf3e6;
+  --aws-line: #e2c48f;
+  --warn: #9a5b00;
+  --warn-soft: #fdf1dc;
+  --code-bg: #eef1f4;
+  --f-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --f-body: "Inter", "Segoe UI", system-ui, sans-serif;
+  --f-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f151c; --surface: #16202a; --fg: #e4eaf0; --muted: #9aa8b6; --line: #2a3744;
+    --accent: #4fc0dc; --accent-soft: #15313a; --vps: #172331; --aws: #2a2217; --aws-line: #7a5f2f;
+    --warn: #f0b450; --warn-soft: #2e2414; --code-bg: #1c2733; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f151c; --surface: #16202a; --fg: #e4eaf0; --muted: #9aa8b6; --line: #2a3744;
+  --accent: #4fc0dc; --accent-soft: #15313a; --vps: #172331; --aws: #2a2217; --aws-line: #7a5f2f;
+  --warn: #f0b450; --warn-soft: #2e2414; --code-bg: #1c2733; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--fg);
+  font-family: var(--f-body); font-size: 16px; line-height: 1.65;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 0 4rem;
+}
+.wrap { max-width: 860px; margin: 0 auto; }
+.prose { max-width: 68ch; }
+header.top { padding-block: 3rem 1.5rem; border-bottom: 1px solid var(--line); margin-bottom: 2rem; }
+.eyebrow { font-family: var(--f-mono); font-size: 0.78rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); margin: 0 0 0.5rem; }
+h1, h2, h3 { font-family: var(--f-display); text-wrap: balance; line-height: 1.2; margin: 0; }
+h1 { font-size: clamp(2rem, 5vw, 2.8rem); font-weight: 700; letter-spacing: -0.02em; }
+h2 { font-size: 1.6rem; font-weight: 600; margin-top: 3.5rem; margin-bottom: 0.75rem; scroll-margin-top: 1rem; }
+h3 { font-size: 1.12rem; font-weight: 600; margin-top: 1.75rem; margin-bottom: 0.35rem; }
+p { margin: 0 0 1rem; }
+.lede { font-size: 1.12rem; color: var(--muted); margin-top: 0.75rem; max-width: 62ch; }
+a { color: var(--accent); }
+code { font-family: var(--f-mono); font-size: 0.86em; background: var(--code-bg); padding: 0.1em 0.35em; border-radius: 4px; }
+pre { font-family: var(--f-mono); font-size: 0.84rem; line-height: 1.55; background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px; padding: 0.9rem 1rem; overflow-x: auto; margin: 0 0 1.25rem; }
+pre code { background: none; padding: 0; font-size: inherit; }
+ul, ol { padding-left: 1.3rem; margin: 0 0 1rem; }
+li { margin-bottom: 0.35rem; }
+li::marker { color: var(--muted); }
+nav.toc { display: flex; flex-wrap: wrap; gap: 0.4rem 0.5rem; margin-top: 1.5rem; }
+nav.toc a { font-size: 0.85rem; text-decoration: none; color: var(--fg); border: 1px solid var(--line); background: var(--surface); padding: 0.25rem 0.65rem; border-radius: 999px; }
+nav.toc a:hover, nav.toc a:focus-visible { border-color: var(--accent); color: var(--accent); }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.map { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 1rem; overflow-x: auto; margin: 1.5rem 0 0.5rem; }
+.map svg { display: block; width: 100%; min-width: 620px; height: auto; }
+.caption { font-size: 0.85rem; color: var(--muted); margin-bottom: 1.5rem; }
+.table-wrap { overflow-x: auto; margin: 0 0 1.25rem; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 0.92rem; }
+th, td { text-align: left; padding: 0.6rem 0.8rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-family: var(--f-display); font-weight: 600; font-size: 0.85rem; color: var(--muted); background: var(--bg); }
+tr:last-child td { border-bottom: 0; }
+td:first-child { font-weight: 500; white-space: nowrap; }
+.journey { list-style: none; padding: 0; counter-reset: step; display: grid; gap: 0.6rem; }
+.journey li { counter-increment: step; display: grid; grid-template-columns: 2.2rem 1fr; gap: 0.75rem; align-items: start; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 0.7rem 0.9rem; margin: 0; }
+.journey li::before { content: counter(step); font-family: var(--f-mono); font-weight: 500; color: var(--accent); background: var(--accent-soft); border-radius: 6px; text-align: center; line-height: 2rem; height: 2rem; }
+.journey li > div { min-width: 0; }
+.journey strong { font-family: var(--f-display); }
+.where { font-family: var(--f-mono); font-size: 0.72rem; letter-spacing: 0.05em; text-transform: uppercase; padding: 0.1rem 0.45rem; border-radius: 4px; margin-left: 0.4rem; vertical-align: 0.1em; white-space: nowrap; }
+.where.vps { background: var(--vps); color: var(--accent); border: 1px solid var(--line); }
+.where.aws { background: var(--aws); color: var(--warn); border: 1px solid var(--aws-line); }
+.where.cloud { background: var(--code-bg); color: var(--muted); border: 1px solid var(--line); }
+.pieces { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0.75rem; margin: 1rem 0 1.5rem; }
+.piece { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 0.9rem 1rem; min-width: 0; }
+.piece h3 { margin: 0 0 0.3rem; font-size: 1.02rem; display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; }
+.piece p { margin: 0; font-size: 0.93rem; color: var(--muted); }
+.note { border-left: 3px solid var(--warn); background: var(--warn-soft); padding: 0.75rem 1rem; border-radius: 0 8px 8px 0; margin: 0 0 1.25rem; font-size: 0.95rem; }
+.note strong { color: var(--warn); }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0.75rem; margin-bottom: 1.25rem; }
+.two > div { min-width: 0; }
+.label { font-family: var(--f-mono); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin-bottom: 0.35rem; }
+footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--line); font-size: 0.85rem; color: var(--muted); }
+/* svg */
+.s-box { fill: var(--surface); stroke: var(--line); stroke-width: 1.25; }
+.s-hot { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2; }
+.s-vps { fill: var(--vps); stroke: var(--line); }
+.s-aws { fill: var(--aws); stroke: var(--aws-line); }
+.s-edge { stroke: var(--muted); stroke-width: 1.3; fill: none; }
+.s-dash { stroke-dasharray: 5 4; }
+.s-arrow { fill: var(--muted); }
+.t-name { fill: var(--fg); font-family: var(--f-display); font-weight: 600; font-size: 14px; }
+.t-sub { fill: var(--muted); font-family: var(--f-body); font-size: 11.5px; }
+.t-zone { fill: var(--muted); font-family: var(--f-mono); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; }
+.t-edge { fill: var(--muted); font-family: var(--f-mono); font-size: 10.5px; }
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+</style>
+
+<div class="wrap">
+<header class="top">
+  <p class="eyebrow">System guide · Gateway + Identity</p>
+  <h1>How the gateway and identity fit together</h1>
+  <p class="lede">One login shared by NexusPay and Blndr, and one front door for every request. This page covers the gateway and identity: what each piece does, how a request moves through them, and the contract the products build against.</p>
+  <nav class="toc" aria-label="Sections">
+    <a href="#map">The map</a>
+    <a href="#journey">A request's journey</a>
+    <a href="#pieces">The pieces</a>
+    <a href="#tokens">Sessions and tokens</a>
+    <a href="#contract">The product contract</a>
+    <a href="#limits">Rate limits</a>
+    <a href="#lockdown">Lockdown</a>
+    <a href="#events">Events</a>
+    <a href="#vps">VPS budget</a>
+    <a href="#why">Why not X</a>
+    <a href="#testing">Stress testing</a>
+    <a href="#prod">Production upgrade</a>
+    <a href="#build">Build order</a>
+  </nav>
+</header>
+
+<section id="map">
+  <h2>The map</h2>
+  <p class="prose">Everything a user touches goes through the VPS. The products run on AWS, and AWS refuses any request the gateway didn't sign.</p>
+  <div class="map">
+    <svg viewBox="0 0 760 560" role="img" aria-label="Clients reach Caddy on the Oracle VPS, which balances across two gateway instances sharing Redis. The gateways send login traffic to identity and signed product traffic to the NexusPay and Blndr Lambdas on AWS. Identity stores its data in Neon and sends user events to the products.">
+      <defs>
+        <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="s-arrow"/></marker>
+      </defs>
+      <rect x="16" y="88" width="392" height="380" rx="10" class="s-vps"/>
+      <text x="32" y="110" class="t-zone">Oracle VPS · 2 cores / 12 GB</text>
+      <rect x="452" y="88" width="292" height="380" rx="10" class="s-aws"/>
+      <text x="468" y="110" class="t-zone">AWS · the products</text>
+
+      <rect x="102" y="20" width="220" height="44" rx="8" class="s-box"/>
+      <text x="212" y="47" text-anchor="middle" class="t-name">Web and mobile apps</text>
+      <path d="M212 64V126" class="s-edge" marker-end="url(#ar)"/>
+      <text x="220" y="84" class="t-edge">HTTPS + token</text>
+
+      <rect x="40" y="128" width="344" height="48" rx="8" class="s-box"/>
+      <text x="56" y="150" class="t-name">Caddy</text>
+      <text x="56" y="166" class="t-sub">HTTPS certificates, splits traffic between gateways</text>
+
+      <path d="M130 176V206" class="s-edge" marker-end="url(#ar)"/>
+      <path d="M294 176V206" class="s-edge" marker-end="url(#ar)"/>
+
+      <rect x="40" y="208" width="164" height="64" rx="8" class="s-hot"/>
+      <text x="56" y="232" class="t-name">Gateway #1</text>
+      <text x="56" y="250" class="t-sub">Hono · checks tokens</text>
+      <text x="56" y="264" class="t-sub">rate limits, signs</text>
+      <rect x="220" y="208" width="164" height="64" rx="8" class="s-hot"/>
+      <text x="236" y="232" class="t-name">Gateway #2</text>
+      <text x="236" y="250" class="t-sub">Same code, second</text>
+      <text x="236" y="264" class="t-sub">copy</text>
+
+      <path d="M122 272V308" class="s-edge s-dash"/>
+      <path d="M302 272V308" class="s-edge s-dash"/>
+      <path d="M122 308H302" class="s-edge s-dash"/>
+      <path d="M212 308V320" class="s-edge s-dash" marker-end="url(#ar)"/>
+      <rect x="130" y="322" width="164" height="44" rx="8" class="s-box"/>
+      <text x="146" y="341" class="t-name">Redis</text>
+      <text x="146" y="357" class="t-sub">Shared rate-limit counters</text>
+
+      <rect x="40" y="392" width="344" height="60" rx="8" class="s-box"/>
+      <text x="56" y="414" class="t-name">Identity (Better Auth)</text>
+      <text x="56" y="430" class="t-sub">Sign-up, login, sessions, tokens, public keys</text>
+      <text x="56" y="444" class="t-sub">Outbox relay sends user events</text>
+      <path d="M40 240H28V420H38" class="s-edge" marker-end="url(#ar)"/>
+      <text x="24" y="384" class="t-edge" transform="rotate(-90 24 384)">/auth/*</text>
+
+      <path d="M384 226H466" class="s-edge" marker-end="url(#ar)"/>
+      <text x="390" y="218" class="t-edge">/pay/*</text>
+      <path d="M384 256H426V338H466" class="s-edge" marker-end="url(#ar)"/>
+      <text x="432" y="300" class="t-edge">/blndr/*</text>
+      <text x="390" y="196" class="t-edge">SigV4-signed</text>
+
+      <rect x="468" y="200" width="260" height="56" rx="8" class="s-box"/>
+      <text x="484" y="223" class="t-name">NexusPay</text>
+      <text x="484" y="241" class="t-sub">Lambda · function URL, AWS_IAM auth</text>
+      <rect x="468" y="312" width="260" height="56" rx="8" class="s-box"/>
+      <text x="484" y="335" class="t-name">Blndr</text>
+      <text x="484" y="353" class="t-sub">Lambda · function URL, AWS_IAM auth</text>
+
+      <path d="M384 430H596V370" class="s-edge s-dash" marker-end="url(#ar)"/>
+      <text x="470" y="448" class="t-edge">user events, signed</text>
+
+      <rect x="40" y="496" width="344" height="48" rx="8" class="s-box"/>
+      <text x="56" y="518" class="t-name">Neon Postgres</text>
+      <text x="56" y="534" class="t-sub">Identity's database: users, sessions, outbox</text>
+      <path d="M212 452V494" class="s-edge" marker-end="url(#ar)"/>
+    </svg>
+  </div>
+  <p class="caption">Solid arrows carry user requests. Dashed lines are internal: shared counters and events. Events go to every product that subscribes; one arrow is drawn to keep the map readable.</p>
+</section>
+
+<section id="journey">
+  <h2>A request's journey</h2>
+  <p class="prose">What happens when a logged-in user calls a product, say <code>POST /blndr/orders</code>.</p>
+  <ol class="journey">
+    <li><div><strong>The app sends the request</strong> <span class="where cloud">client</span><br>With the user's short-lived access token in the <code>Authorization</code> header.</div></li>
+    <li><div><strong>Caddy takes it</strong> <span class="where vps">VPS</span><br>It handles HTTPS and hands the request to one of the two gateways.</div></li>
+    <li><div><strong>The gateway checks the token</strong> <span class="where vps">VPS</span><br>Signature, issuer, expiry, and that <code>blndr</code> is in the token's audience, using identity's public keys cached in memory. Identity isn't called. Bad token: 401. Wrong product: 403.</div></li>
+    <li><div><strong>The gateway checks the rate limit</strong> <span class="where vps">VPS</span><br>It bumps this user's counter in Redis, shared by both gateways. Over the limit: 429.</div></li>
+    <li><div><strong>The gateway rewrites headers and signs</strong> <span class="where vps">VPS</span><br>It removes any <code>X-User-Id</code> the client sent, sets its own from the token, drops the <code>/blndr</code> prefix, and signs the request with its AWS key.</div></li>
+    <li><div><strong>AWS checks the signature</strong> <span class="where aws">AWS</span><br>Unsigned or wrongly signed requests are rejected before any product code runs.</div></li>
+    <li><div><strong>The product takes over</strong> <span class="where aws">AWS</span><br>It gets the request with a trusted <code>X-User-Id</code>. What it does from there is up to the product.</div></li>
+    <li><div><strong>The response comes back</strong> <span class="where vps">VPS</span><br>Through the gateway and Caddy, logged with a request id.</div></li>
+  </ol>
+  <p class="prose">Sign-up and login are shorter: Caddy, the rate limit, then the gateway forwards <code>/auth/*</code> to identity on the same VPS.</p>
+</section>
+
+<section id="pieces">
+  <h2>The pieces</h2>
+  <div class="pieces">
+    <div class="piece"><h3>Caddy <span class="where vps">VPS</span></h3><p>The only thing exposed to the internet. Gets and renews HTTPS certificates on its own and load-balances across the two gateways.</p></div>
+    <div class="piece"><h3>Gateway ×2 <span class="where vps">VPS</span></h3><p>Hono. Checks tokens, enforces rate limits, signs requests to AWS. Knows nothing about what the products do.</p></div>
+    <div class="piece"><h3>Redis <span class="where vps">VPS</span></h3><p>Holds the rate-limit counters so both gateways agree on how many requests a user has made.</p></div>
+    <div class="piece"><h3>Identity <span class="where vps">VPS</span></h3><p>Hono + Better Auth. Owns every account and session, issues access tokens, publishes its public keys. Its own container, capped at one CPU core.</p></div>
+    <div class="piece"><h3>Neon <span class="where cloud">Neon</span></h3><p>Identity's Postgres database: users, sessions and the event outbox.</p></div>
+    <div class="piece"><h3>The products <span class="where aws">AWS</span></h3><p>NexusPay and Blndr, as Lambdas. Upstreams the gateway forwards to. They build against the contract below.</p></div>
+  </div>
+</section>
+
+<section id="tokens">
+  <h2>Sessions and tokens</h2>
+  <p class="prose">There are two kinds of credential, each with one job. The session is the long-term login, the access token is a short-lived pass you get from the session.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th></th><th>Session</th><th>Access token (JWT)</th></tr></thead>
+    <tbody>
+      <tr><td>Answers</td><td>Is this person still logged in?</td><td>Who is making this request?</td></tr>
+      <tr><td>Lifetime</td><td>About a week, renewed while active</td><td>15 minutes</td></tr>
+      <tr><td>Checked by</td><td>Identity, against its database</td><td>The gateway, with public keys only</td></tr>
+      <tr><td>Sent on</td><td>Only <code>/auth/*</code> calls</td><td>Every product request</td></tr>
+      <tr><td>Revocable</td><td>Yes, delete it</td><td>No, it just expires</td></tr>
+    </tbody>
+  </table></div>
+  <h3>The flow</h3>
+  <ol class="journey">
+    <li><div><strong>Log in</strong><br>Identity creates a session. Web gets it as an <code>httpOnly</code> cookie; mobile stores the session token in Keychain or Keystore.</div></li>
+    <li><div><strong>Get an access token</strong><br>The app calls identity's token endpoint with the session and gets a 15-minute JWT.</div></li>
+    <li><div><strong>Use it</strong><br>Every product request sends the JWT. The gateway checks it without calling identity.</div></li>
+    <li><div><strong>Refresh</strong><br>Before it expires, or on a 401, the app gets a fresh JWT with the session and retries once.</div></li>
+    <li><div><strong>Log out</strong><br>Identity deletes the session. No new JWTs can be issued, and any existing one dies within 15 minutes.</div></li>
+  </ol>
+  <h3>Why both, and what JWKS is</h3>
+  <p class="prose">JWKS is just the URL where identity publishes its public keys. The gateway downloads them once and uses them to check every JWT's signature in microseconds. Sessions alone would mean asking identity on every request, putting a one-core container in the path of all traffic. JWTs alone would mean no real logout. Together, identity only sees logins and refreshes, and logout still works.</p>
+  <h3>Multiple sessions per user</h3>
+  <p class="prose">Each login gets its own session: phone and laptop are two rows. Logging out on one leaves the other alone, and Better Auth can list a user's sessions and revoke one, all, or all but the current one. Expired rows pile up, especially during load tests, so add a nightly cleanup if Better Auth doesn't remove them on its own, and consider capping sessions per user.</p>
+  <h3>What's in an access token</h3>
+<pre><code>{
+  "iss": "https://api.yourdomain.com/auth",
+  "sub": "usr_8f3k2",
+  "aud": ["nexuspay", "blndr"],
+  "email_verified": true,
+  "exp": 1764345600
+}</code></pre>
+  <p class="prose"><code>sub</code> is the user's one id across every product. <code>aud</code> lists the products the user has opened, and email is unique in identity, so nobody ends up with two accounts.</p>
+</section>
+
+<section id="contract">
+  <h2>The product contract</h2>
+  <p class="prose">Gateway and identity set the rules; any product, NexusPay, Blndr or a third, adapts to them. This is everything a product gets and everything it must do.</p>
+  <div class="two">
+    <div class="piece">
+      <div class="label">A product receives</div>
+      <ul>
+        <li><code>X-User-Id</code>: the identity user id, trusted</li>
+        <li><code>X-Email-Verified</code>: <code>true</code> or <code>false</code></li>
+        <li><code>X-Request-Id</code>: for tracing</li>
+        <li>The path with its prefix removed</li>
+        <li><code>user.created</code> and <code>user.updated</code> events, if it subscribes</li>
+      </ul>
+    </div>
+    <div class="piece">
+      <div class="label">A product must</div>
+      <ul>
+        <li>Expose its function URL with <code>AWS_IAM</code> auth only</li>
+        <li>Grant invoke to the gateway's AWS identity</li>
+        <li>Never handle passwords, sessions or access tokens</li>
+        <li>Accept repeated events: delivery is at least once</li>
+      </ul>
+    </div>
+  </div>
+  <h3>Adding a product</h3>
+  <p class="prose">One route entry in the gateway, one audience value in identity, and the product follows the contract. Nothing else changes.</p>
+</section>
+
+<section id="limits">
+  <h2>Rate limits with two gateways</h2>
+  <p class="prose">With one gateway, counters could live in its memory. With two, each would see only half the traffic, and a user could get double their limit by landing on both. So the counters live in Redis, which both share.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Route</th><th>Keyed by</th><th>Starting limit</th></tr></thead>
+    <tbody>
+      <tr><td><code>/auth/*</code> sign-in, sign-up, token</td><td>IP</td><td>10 / minute</td></tr>
+      <tr><td><code>/pay/*</code></td><td>User id</td><td>120 / minute</td></tr>
+      <tr><td><code>/blndr/*</code></td><td>User id</td><td>120 / minute</td></tr>
+      <tr><td><code>/.well-known/jwks.json</code></td><td>IP</td><td>60 / minute</td></tr>
+    </tbody>
+  </table></div>
+  <p class="prose">Use a library with a Redis store, such as <code>rate-limiter-flexible</code> with <code>ioredis</code>. Better Auth also rate-limits its own endpoints, so login gets two layers. If Redis goes down, the gateway keeps serving without limits rather than failing every request.</p>
+  <p class="prose">This is the part worth proving under load: hammer both gateways at once and show a user's total stays at the limit.</p>
+</section>
+
+<section id="lockdown">
+  <h2>How it's locked down</h2>
+  <div class="two">
+    <div class="piece"><div class="label">The products</div><h3>IAM auth on function URLs</h3><p>The URLs are public, but AWS rejects any request not signed by the gateway's AWS identity, which may invoke those URLs and nothing else. Locked down by identity, not by network.</p></div>
+    <div class="piece"><div class="label">The VPS</div><h3>Tailscale for admin access</h3><p>SSH and admin tools are reachable only over your private Tailscale network. The only public ports are Caddy's 80 and 443.</p></div>
+  </div>
+  <div class="note"><strong>The key that matters most:</strong> the gateway's AWS credentials can call the products as any user. Keep them in the VPS environment, never in the repo, with a least-privilege policy, and rotate them.</div>
+  <h3>Rules that must always hold</h3>
+  <ol class="prose">
+    <li>No request reaches a product without a valid token whose audience names that product.</li>
+    <li>Only the gateway and the event relay hold AWS credentials that can invoke the products.</li>
+    <li>A client can never set <code>X-User-Id</code> itself.</li>
+    <li>Only identity holds the token-signing private key.</li>
+    <li>No password, session, token or AWS key appears in a log.</li>
+    <li>Every created user produces exactly one event in the outbox.</li>
+  </ol>
+</section>
+
+<section id="events">
+  <h2>Events</h2>
+  <p class="prose">Identity tells products about users with <code>user.created</code> and <code>user.updated</code> events, using the outbox pattern:</p>
+  <ol class="journey">
+    <li><div><strong>Write the event with the change</strong><br>The same database transaction that creates or updates the user writes a row to an <code>outbox</code> table. Both happen or neither does.</div></li>
+    <li><div><strong>The relay picks it up</strong><br>A small loop next to identity reads unsent rows and POSTs each one to every subscribed product's events URL, signed like any request to AWS.</div></li>
+    <li><div><strong>Retry until it lands</strong><br>No 2xx, try again with backoff. On success, mark it sent for that product.</div></li>
+  </ol>
+<pre><code>{
+  "eventId": "evt_01JD8Q4",
+  "type": "user.created",
+  "userId": "usr_8f3k2",
+  "email": "sara@example.com",
+  "username": "sara",
+  "occurredAt": "2026-11-28T20:31:00Z"
+}</code></pre>
+  <p class="prose">Delivery is at least once, so the same <code>eventId</code> can arrive twice. That's part of the contract.</p>
+</section>
+
+<section id="vps">
+  <h2>The VPS budget</h2>
+  <div class="note"><strong>Oracle halved its free tier in 2026.</strong> The free Arm allowance is now 2 OCPUs and 12 GB of RAM, down from 4 and 24. Create the instance within the new limits; some instances above them were disabled.</div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Container</th><th>Rough memory</th><th>CPU</th></tr></thead>
+    <tbody>
+      <tr><td>Caddy</td><td>~50 MB</td><td>Light</td></tr>
+      <tr><td>Gateway ×2</td><td>~100 MB each</td><td>Grows with traffic</td></tr>
+      <tr><td>Redis</td><td>Tens of MB</td><td>Light</td></tr>
+      <tr><td>Identity + relay</td><td>~200 MB</td><td>Heavy on login: capped at 1 core</td></tr>
+    </tbody>
+  </table></div>
+  <p class="prose">Memory is never the problem. CPU is: password hashing is slow on purpose, so a burst of logins eats cores. The cap stops logins from starving the gateways. Hitting the 2-core ceiling in a load test is expected, and finding where it is counts as a result.</p>
+</section>
+
+<section id="why">
+  <h2>Why not something else</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Option</th><th>Why we didn't</th></tr></thead>
+    <tbody>
+      <tr><td>Kong / Tyk</td><td>Big for four routes. Signing requests to Lambda would need a custom plugin, and some JWT features are paid.</td></tr>
+      <tr><td>AWS API Gateway</td><td>Billed per request, so every stress test costs money. Good production swap later.</td></tr>
+      <tr><td>KrakenD</td><td>Light and fast, but unclear support for signing requests to Lambda.</td></tr>
+      <tr><td>Upstash</td><td>Billed per command; a 10-minute test can pass the free month. Redis on the VPS is free and closer.</td></tr>
+      <tr><td>NGINX / Traefik</td><td>Both fine. Caddy gives automatic HTTPS in three lines of config.</td></tr>
+      <tr><td>Fastify / Express</td><td>Hono uses web-standard requests, so Better Auth and fetch-based signing plug in directly.</td></tr>
+      <tr><td>Sessions only</td><td>Every request would need identity. Fine on one box, but identity becomes the bottleneck under load.</td></tr>
+      <tr><td>Tailscale for the products</td><td>Function URLs are always public, and Lambdas aren't machines on a network. A private path needs paid AWS pieces.</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="testing">
+  <h2>Stress testing</h2>
+  <ul class="prose">
+    <li><strong>Run k6 from another machine.</strong> On the VPS itself, the load generator fights your services for the same two cores and the numbers mean nothing.</li>
+    <li><strong>Test the gateway's paths:</strong> a login storm, token refreshes, rejected tokens, and authenticated traffic spread across both gateways.</li>
+    <li><strong>Record every run:</strong> requests per second, p95 latency added by the gateway, error rate, and rate-limit rejections.</li>
+    <li><strong>Watch the AWS bill.</strong> Traffic that passes the gateway invokes Lambdas, which are billed per request. Set a budget alert before the first big run, or point load tests at a stub upstream.</li>
+    <li><strong>Things to look for:</strong> where the 2 cores saturate, whether limits hold across both gateways, how identity copes with a login spike, and JWKS refetches.</li>
+  </ul>
+</section>
+
+<section id="prod">
+  <h2>Production upgrade path</h2>
+  <p class="prose">Every choice above fits a free budget. With real money, here's what changes, and none of it changes the product contract:</p>
+  <ul class="prose">
+    <li><strong>Go fully private:</strong> gateway inside AWS, products in a VPC, nothing reachable from the internet except the front door.</li>
+    <li><strong>Swap the gateway</strong> for AWS API Gateway (HTTP API) with its JWT authorizer.</li>
+    <li><strong>More than one machine</strong> for the gateways, so one server going down isn't an outage.</li>
+    <li><strong>Replace long-lived AWS keys</strong> with certificate-based IAM Roles Anywhere.</li>
+    <li><strong>Private database access</strong> for identity instead of Neon over the public internet.</li>
+  </ul>
+</section>
+
+<section id="build">
+  <h2>Build order</h2>
+  <ol class="journey">
+    <li><div><strong>Skeleton</strong><br>Monorepo, CI, the VPS with Caddy and Docker Compose, Tailscale for SSH, and one stub Lambda behind an IAM-auth function URL.</div></li>
+    <li><div><strong>Identity</strong><br>Better Auth with email and password, sessions, the JWT plugin and its public keys, a Neon database, and the shared <code>auth-contract</code> package.</div></li>
+    <li><div><strong>Gateway</strong><br>Routing, token checks, header rewriting, signing to the stub Lambda, request ids.</div></li>
+    <li><div><strong>Two instances + Redis</strong><br>Rate limits in Redis, Caddy balancing both gateways, first k6 baseline.</div></li>
+    <li><div><strong>Events</strong><br>Outbox and relay delivering signed events to the stub.</div></li>
+    <li><div><strong>Publish the contract</strong><br>Write down the headers, event shapes and rules above so the products can build against them.</div></li>
+    <li><div><strong>Hardening</strong><br>Key rotation drills, session cleanup, dashboards, Google login, the full load test.</div></li>
+  </ol>
+</section>
+
+<footer>
+  Sources for prices and limits: <a href="https://docs.oracle.com/iaas/Content/FreeTier/resourceref.htm">Oracle Always Free</a>, <a href="https://aws.amazon.com/api-gateway/pricing/">AWS API Gateway pricing</a>, <a href="https://upstash.com/pricing/redis">Upstash pricing</a>, <a href="https://better-auth.com/docs/plugins">Better Auth plugins</a>. Checked November 2026; free tiers change, so recheck before relying on them.
+</footer>
+</div>
+
+</body></html>
