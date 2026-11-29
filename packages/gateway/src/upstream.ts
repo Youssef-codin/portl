@@ -2,6 +2,9 @@ import { describeError } from './log.ts';
 
 const NULL_BODY_STATUSES = new Set([101, 204, 205, 304]);
 
+export const readBody = async (request: Request) =>
+    request.method === 'GET' || request.method === 'HEAD' ? undefined : request.arrayBuffer();
+
 export async function send(
     url: string,
     init: { method: string; headers: Headers; body: ArrayBuffer | undefined },

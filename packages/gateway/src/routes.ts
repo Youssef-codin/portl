@@ -1,4 +1,4 @@
-import { PRODUCTS, type Product } from '@portl/auth-contract';
+import { AUTH_BASE_PATH, JWKS_PATH, PRODUCTS, type Product } from '@portl/auth-contract';
 
 /** Spec: "Adding a product". The upstream URL comes from `<PRODUCT>_URL`. */
 export const ROUTE_PREFIXES: Record<Product, string> = {
@@ -6,7 +6,15 @@ export const ROUTE_PREFIXES: Record<Product, string> = {
     blndr: '/blndr',
 };
 
-export function matchRoute(pathname: string): { product: Product; path: string } | undefined {
+export interface ProductRoute {
+    product: Product;
+    path: string;
+}
+
+export const isIdentityPath = (pathname: string) =>
+    pathname === JWKS_PATH || pathname.startsWith(`${AUTH_BASE_PATH}/`);
+
+export function matchRoute(pathname: string): ProductRoute | undefined {
     for (const product of PRODUCTS) {
         const prefix = ROUTE_PREFIXES[product];
         if (pathname === prefix) return { product, path: '/' };
