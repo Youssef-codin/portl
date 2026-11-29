@@ -9,7 +9,9 @@ export function describeError(error: unknown): string {
 }
 
 export function logLibraryMessage(level: string, message: unknown, ...args: unknown[]): void {
-    const parts = [typeof message === 'string' ? message : describeError(message)];
+    // Better Auth puts request values into messages after a colon ("Invalid callbackURL: <url>"), and
+    // a URL can carry a token, so nothing from the first colon or line break on is printed.
+    const parts = [typeof message === 'string' ? message.split(/[:\r\n]/, 1)[0] : describeError(message)];
     for (const arg of args) {
         if (arg instanceof Error) parts.push(describeError(arg));
     }

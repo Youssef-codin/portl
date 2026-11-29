@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
-import { createHarness, type Harness, PASSWORD } from './harness.ts';
+import { createApp } from '../src/app.ts';
+import type { Auth } from '../src/auth.ts';
+import { createHarness, type Harness, ORIGIN, PASSWORD } from './harness.ts';
 
 let identity: Harness;
 
@@ -71,6 +73,38 @@ describe('logs', () => {
         expect(output).not.toContain('Failing row');
         expect(output).not.toContain(PASSWORD);
         expect(output).not.toContain('token@example.com');
+    });
+
+    test('never quote a URL that Better Auth rejects', async () => {
+        const rejected = 'https://untrusted.example/return?token=url-secret';
+        const signIn = (headers: Record<string, string>, body: Record<string, string> = {}) =>
+            identity.call('/auth/sign-in/email', {
+                headers: { ...freshIp(), ...headers },
+                body: { email: 'nobody@example.com', password: PASSWORD, ...body },
+            });
+
+        const output = await captureOutput(async () => {
+            expect((await signIn({}, { callbackURL: rejected })).status).toBe(403);
+            // With a cookie and no Origin, the Referer is checked in its place.
+            expect((await signIn({ cookie: 'a=b', referer: rejected })).status).toBe(403);
+        });
+
+        expect(output).toContain('Invalid callbackURL');
+        expect(output).toContain('Invalid origin');
+        expect(output).not.toContain('url-secret');
+        expect(output).not.toContain('untrusted.example');
+    });
+
+    test('keep an encoded line break in a failing path encoded', async () => {
+        const app = createApp({
+            handler: () => Promise.reject(new Error('down')),
+        } as unknown as Auth);
+
+        const output = await captureOutput(async () => {
+            expect((await app.request(`${ORIGIN}/auth/%0Aforged`)).status).toBe(500);
+        });
+
+        expect(output).toContain('GET /auth/%0Aforged failed');
     });
 });
 

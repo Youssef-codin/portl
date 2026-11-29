@@ -10,8 +10,10 @@ export function createApp(auth: Auth): Hono {
     app.on(['GET', 'POST'], `${AUTH_BASE_PATH}/*`, (c) => auth.handler(c.req.raw));
 
     app.onError((error, c) => {
-        // Path only: query strings can carry tokens.
-        console.error(`[identity] ${c.req.method} ${c.req.path} failed: ${describeError(error)}`);
+        // Path only: query strings can carry tokens. Not c.req.path, which is percent-decoded and so can
+        // hold a line break that starts a forged log line.
+        const path = URL.parse(c.req.url)?.pathname ?? '-';
+        console.error(`[identity] ${c.req.method} ${path} failed: ${describeError(error)}`);
         return c.json({ message: 'Internal Server Error' }, 500);
     });
 

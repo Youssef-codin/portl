@@ -28,8 +28,20 @@ export async function createHarness(overrides: Partial<Config> = {}) {
         ...overrides,
     };
     const pool = createPool(config.databaseUrl);
+
+    async function close() {
+        await pool.end();
+        await admin.query(`drop database ${database} with (force)`);
+        await admin.end();
+    }
+
     const auth = createAuth(config, pool);
-    await migrate(auth);
+    try {
+        await migrate(auth);
+    } catch (error) {
+        await close();
+        throw error;
+    }
     const app = createApp(auth);
 
     function call(path: string, init: { body?: unknown; headers?: Record<string, string> } = {}) {
@@ -49,12 +61,6 @@ export async function createHarness(overrides: Partial<Config> = {}) {
         expect(response.status).toBe(200);
         const { token, user } = (await response.json()) as { token: string; user: { id: string } };
         return { token, userId: user.id, headers: { authorization: `Bearer ${token}` } };
-    }
-
-    async function close() {
-        await pool.end();
-        await admin.query(`drop database ${database} with (force)`);
-        await admin.end();
     }
 
     return { app, pool, call, startSession, close };
