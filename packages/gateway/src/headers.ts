@@ -53,14 +53,16 @@ export function identityRequestHeaders(
 export function productRequestHeaders(
     incoming: Headers,
     requestId: string,
-    user: { userId: string; emailVerified: boolean },
+    user: { token: string; userId: string; emailVerified: boolean },
 ): Headers {
-    // Spec: products never see sessions or access tokens. x-amz-* would collide with the signature.
+    // Products never see sessions, and get the access token only under its own name: the signature takes
+    // Authorization. x-amz-* would collide with it too.
     const headers = forwardHeaders(incoming, requestId, (name) => {
         return name === 'authorization' || name === 'cookie' || name.startsWith('x-amz-');
     });
     headers.set(PRODUCT_HEADERS.userId, user.userId);
     headers.set(PRODUCT_HEADERS.emailVerified, String(user.emailVerified));
+    headers.set(PRODUCT_HEADERS.accessToken, user.token);
     return headers;
 }
 

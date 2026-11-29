@@ -64,11 +64,12 @@ describe('/auth forwarding', () => {
                 'x-real-ip': '203.0.113.9',
                 forwarded: 'for=203.0.113.9',
                 'x-user-id': 'usr_admin',
+                'x-access-token': 'chosen-by-client',
             },
         });
         const { headers } = lastRequest();
         expect(headers.get('x-forwarded-for')).toBe('127.0.0.1');
-        for (const name of ['x_forwarded_for', 'x-real-ip', 'forwarded', 'x-user-id']) {
+        for (const name of ['x_forwarded_for', 'x-real-ip', 'forwarded', 'x-user-id', 'x-access-token']) {
             expect(headers.get(name)).toBeNull();
         }
     });

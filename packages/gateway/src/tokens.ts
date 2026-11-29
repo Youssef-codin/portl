@@ -61,7 +61,7 @@ export function createKeyCache(
 }
 
 export type TokenCheck =
-    | { ok: true; userId: string; emailVerified: boolean }
+    | { ok: true; token: string; userId: string; emailVerified: boolean }
     | { ok: false; status: 401 | 403 | 503 };
 
 const UNAUTHORIZED = { ok: false, status: 401 } as const;
@@ -83,7 +83,7 @@ export function createTokenChecker(issuer: string, keys: JWTVerifyGetKey) {
             if (!sub || typeof emailVerified !== 'boolean') return UNAUTHORIZED;
             const audience = Array.isArray(aud) ? aud : [aud];
             if (!audience.includes(product)) return { ok: false, status: 403 };
-            return { ok: true, userId: sub, emailVerified };
+            return { ok: true, token, userId: sub, emailVerified };
         } catch (error) {
             return error instanceof KeysUnavailableError ? { ok: false, status: 503 } : UNAUTHORIZED;
         }

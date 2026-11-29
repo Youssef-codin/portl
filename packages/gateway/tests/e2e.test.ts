@@ -62,6 +62,7 @@ describe('gateway with identity', () => {
         expect(received.path).toBe('/orders');
         expect(received.headers['x-user-id']).toBe(user.id);
         expect(received.headers['x-email-verified']).toBe('false');
+        expect(received.headers['x-access-token']).toBe(token);
 
         expect((await gateway.call('/pay/invoices', { headers: bearer(token) })).status).toBe(403);
         expect((await gateway.call('/blndr/orders', { headers: bearer(session) })).status).toBe(401);
