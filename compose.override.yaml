@@ -20,7 +20,8 @@ services:
 
     identity:
         depends_on:
-            - postgres
+            postgres:
+                condition: service_healthy
         environment:
             DATABASE_URL: postgres://portl:portl@postgres:5432/portl
             BETTER_AUTH_URL: https://${API_DOMAIN:-localhost}/auth
@@ -43,6 +44,12 @@ services:
 
     postgres:
         image: postgres:17-alpine
+        healthcheck:
+            # Over TCP: while a new volume is set up, a temporary server already answers on the socket.
+            test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "portl", "-d", "portl"]
+            interval: 2s
+            timeout: 3s
+            retries: 30
         environment:
             POSTGRES_USER: portl
             POSTGRES_PASSWORD: portl

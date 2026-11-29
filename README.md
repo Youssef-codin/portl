@@ -9,7 +9,7 @@ The design is in [docs/system-guide.html](docs/system-guide.html).
 bun install
 cp .env.example .env
 # set BETTER_AUTH_SECRET in .env
-docker compose up -d redis postgres
+docker compose up -d --wait redis postgres
 bun run identity:migrate
 bun run identity:dev   # :3001
 bun run stub:dev       # :3002, in another terminal
