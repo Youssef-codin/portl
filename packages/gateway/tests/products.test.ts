@@ -30,7 +30,7 @@ beforeAll(async () => {
     identity = fakeIdentity([key.jwk]);
     pay = stubProduct();
     blndr = stubProduct();
-    gateway = startGateway({ identityUrl: identity.url, upstreams: { nexuspay: pay.url, blndr: blndr.url } });
+    gateway = startGateway({ identityUrl: identity.url, upstreams: { topr: pay.url, blndr: blndr.url } });
 });
 afterAll(() => {
     gateway.stop();
@@ -82,7 +82,7 @@ describe('routing', () => {
     });
 
     test('checks the audience of the product a dot-segment path ends up at', async () => {
-        const payOnly = bearer(await key.token({ aud: ['nexuspay'] }));
+        const payOnly = bearer(await key.token({ aud: ['topr'] }));
         const before = blndr.hits;
         for (const path of ['/pay/../blndr/orders', '/pay/%2e%2e/blndr/orders']) {
             expect(await gateway.raw(path, payOnly)).toStartWith('HTTP/1.1 403');

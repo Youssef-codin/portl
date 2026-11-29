@@ -25,8 +25,8 @@ describe('open-product', () => {
         const session = await identity.startSession('sign-up', 'order@example.com');
 
         expect(await (await openProduct(session.headers, 'blndr')).json()).toEqual({ products: ['blndr'] });
-        expect(await (await openProduct(session.headers, 'nexuspay')).json()).toEqual({
-            products: ['nexuspay', 'blndr'],
+        expect(await (await openProduct(session.headers, 'topr')).json()).toEqual({
+            products: ['topr', 'blndr'],
         });
     });
 

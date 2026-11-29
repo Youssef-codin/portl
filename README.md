@@ -1,6 +1,6 @@
 # portl
 
-One login shared by NexusPay and Blndr, and one front door for every request.
+One login shared by topr and Blndr, and one front door for every request.
 The design is in [docs/system-guide.html](docs/system-guide.html).
 
 ## Develop
@@ -24,12 +24,12 @@ Local Postgres listens on port 5433. The tests create and drop their own databas
 
 The one front door. Clients talk to it only.
 
-| Path                     | Needs                                 | Goes to                        |
-| ------------------------ | ------------------------------------- | ------------------------------ |
-| `/auth/*`                | whatever identity asks for            | identity, path unchanged       |
-| `/.well-known/jwks.json` | nothing                               | identity                       |
-| `/pay/*`                 | access token with `nexuspay` in `aud` | `NEXUSPAY_URL`, prefix removed |
-| `/blndr/*`               | access token with `blndr` in `aud`    | `BLNDR_URL`, prefix removed    |
+| Path                     | Needs                              | Goes to                     |
+| ------------------------ | ---------------------------------- | --------------------------- |
+| `/auth/*`                | whatever identity asks for         | identity, path unchanged    |
+| `/.well-known/jwks.json` | nothing                            | identity                    |
+| `/pay/*`                 | access token with `topr` in `aud`  | `TOPR_URL`, prefix removed  |
+| `/blndr/*`               | access token with `blndr` in `aud` | `BLNDR_URL`, prefix removed |
 
 A bad or missing token is 401, a token for another product 403. Every response carries `X-Request-Id`,
 which is also in the gateway's log line.

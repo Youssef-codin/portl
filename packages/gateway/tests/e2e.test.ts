@@ -82,7 +82,7 @@ describe('gateway with identity', () => {
             .getSetCookie()
             .map((value) => value.split(';')[0])
             .join('; ');
-        await auth(ip, '/open-product', { product: 'nexuspay' }, { cookie, origin: ORIGIN });
+        await auth(ip, '/open-product', { product: 'topr' }, { cookie, origin: ORIGIN });
         const token = await accessToken(ip, { cookie });
 
         const response = await gateway.call('/pay/invoices', { headers: { ...bearer(token), cookie } });

@@ -2,7 +2,7 @@ import { AUTH_BASE_PATH, JWKS_PATH, PRODUCTS, type Product } from '@portl/auth-c
 
 /** Spec: "Adding a product". The upstream URL comes from `<PRODUCT>_URL`. */
 export const ROUTE_PREFIXES: Record<Product, string> = {
-    nexuspay: '/pay',
+    topr: '/pay',
     blndr: '/blndr',
 };
 
