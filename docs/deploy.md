@@ -338,8 +338,9 @@ migration. Migrations only add things.
 
 - `rate limits are off` in a gateway's log: Redis is down or too slow, and nothing is limited. Redis has no
   password and relies on not being published.
-- Unsent events: `select * from outbox_delivery where "sentAt" is null;`. Nothing alerts on them, and sent
-  events, with names and emails, are never cleaned up.
+- Unsent events: `select * from outbox_delivery where "sentAt" is null;`, and
+  `select "eventId", type from outbox where "fannedOutAt" is null;` for those the relay has not picked up.
+  Nothing alerts on them, and sent events, with names and emails, are never cleaned up.
 - Neon's compute hours (step 4), the AWS bill, and the disk (`df -h`; `docker image prune` after updates).
 - Security updates: `sudo apt update && sudo apt upgrade`. Newer base images:
   `docker compose build --pull && docker compose pull`, then update as above.
