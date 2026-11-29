@@ -31,14 +31,15 @@ your product is yours to decide.**
 
 A function URL needs both `lambda:InvokeFunctionUrl` and `lambda:InvokeFunction`. If your function is in a
 different AWS account from that principal, grant both on your function (and the operator must allow both on
-their side):
+their side). Run the pair once for each principal, with `<who>` set to `gateway` or `relay`, because
+statement ids must differ within a function's policy. One principal for both needs one run.
 
 ```sh
 aws lambda add-permission --function-name <function> \
-    --statement-id portl-url --action lambda:InvokeFunctionUrl \
+    --statement-id portl-<who>-url --action lambda:InvokeFunctionUrl \
     --principal <arn> --function-url-auth-type AWS_IAM
 aws lambda add-permission --function-name <function> \
-    --statement-id portl-invoke --action lambda:InvokeFunction \
+    --statement-id portl-<who>-invoke --action lambda:InvokeFunction \
     --principal <arn> --invoked-via-function-url
 ```
 
@@ -67,7 +68,9 @@ sent.
   `flag=`, and parameters with an empty name are dropped. Order and repeats are kept.
 - A path containing `_portl` in any case, plain or percent-encoded once or twice, is answered 404 by the
   gateway. Do not use it in your own routes.
-- A body may be at most 6 MB (6 × 1024 × 1024 bytes).
+- A body may be at most 6 MB (6 × 1024 × 1024 bytes). That is the gateway's limit; less may fit through
+  Lambda, which allows 6 MB for the whole request payload. A binary body is base64-encoded in it, a third
+  larger, so 4.5 MB of binary is already too much.
 - WebSockets are not supported.
 
 ### Headers you can trust
