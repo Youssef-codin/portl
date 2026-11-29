@@ -64,9 +64,7 @@ jobs:
               run: docker compose -f compose.yaml config --quiet
             - run: docker compose up -d --build
             - name: Migrate
-              run: |
-                  until docker compose exec -T postgres pg_isready -U portl -h 127.0.0.1; do sleep 1; done
-                  docker compose run --rm -T identity bun src/migrate.ts
+              run: docker compose run --rm -T identity bun src/migrate.ts
             - name: Wait for Caddy and a gateway
               run: curl -kfsS --retry 30 --retry-delay 2 --retry-all-errors https://localhost/.well-known/jwks.json
             - run: CURL_INSECURE=1 infra/smoke.sh https://localhost
