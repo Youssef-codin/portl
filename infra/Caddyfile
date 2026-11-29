@@ -1,3 +1,15 @@
+{
+	# Errors are logged with the request, and query strings, reset-password paths and headers can hold
+	# tokens. Caddy itself hides only Authorization and cookies.
+	log default {
+		format filter {
+			wrap json
+			request>uri regexp `(/auth/reset-password/)[^?]+|\?.*` `$1`
+			request>headers delete
+		}
+	}
+}
+
 {$API_DOMAIN} {
 	# The health check is for Caddy's own use.
 	respond /healthz 404
