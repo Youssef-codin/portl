@@ -139,7 +139,7 @@ describe('the product contract', () => {
         for (const body of bodies) {
             expect(Object.keys(body).sort()).toEqual(Object.keys(example).sort());
             expect(body.eventId).toMatch(/^evt_[0-9a-f]{32}$/);
-            expect(body.occurredAt).toBe(new Date(body.occurredAt).toISOString());
+            expect(body.occurredAt).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/);
         }
         for (const { method, headers } of sent) {
             expect(method).toBe('POST');

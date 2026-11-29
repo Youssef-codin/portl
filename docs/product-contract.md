@@ -183,7 +183,7 @@ parsing the body.
     "userId": "usr_8f3k2",
     "email": "sara@example.com",
     "username": "sara",
-    "occurredAt": "2026-11-28T20:31:00.000Z"
+    "occurredAt": "2026-11-28T20:31:00.000000Z"
 }
 ```
 
@@ -194,7 +194,7 @@ parsing the body.
 | `userId`     | The same value as `X-User-Id`.                                                           |
 | `email`      | Lower-cased, unique among users, **not verified**.                                       |
 | `username`   | The user's display name. Not unique. **Any string**: empty, very long, markup, newlines. |
-| `occurredAt` | When the change happened: ISO 8601, UTC, milliseconds.                                   |
+| `occurredAt` | When the change happened: ISO 8601, UTC, always six decimal places.                      |
 
 `email` and `username` are the values as of that change, not just what changed. (A user who existed before
 events were introduced has a `user.created` with the values they had at that point.)
@@ -208,6 +208,7 @@ events were introduced has a `user.created` with the values they had at that poi
 - Delivery is **at least once**: accept a repeated `eventId`.
 - There is **no ordering**. A `user.updated` can arrive before that user's `user.created`. For either type,
   create the user if you do not have them, and overwrite only if `occurredAt` is newer than what you stored.
+  Compare it to the microsecond. A JavaScript `Date` stops at milliseconds; comparing the strings works.
 - Expect several deliveries at once.
 - When you start subscribing, you are sent all earlier events.
 - Delivery normally starts right after the change. It is not guaranteed: do not assume the event has arrived
