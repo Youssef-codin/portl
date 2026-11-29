@@ -60,5 +60,5 @@ requests that are not correctly signed, as AWS would. `bun run stub:build` write
 | `POST /auth/revoke-session`, `revoke-other-sessions`, `revoke-sessions` | ends others                                   |
 | `GET /.well-known/jwks.json`                                            | the public signing keys                       |
 
-Web clients use the session cookie. Mobile clients send the `token` from sign-up or sign-in as
-`Authorization: Bearer <token>`.
+Only web apps are supported. The session is the `httpOnly` cookie set at sign-up or sign-in. The `token`
+in those responses is not accepted on its own.

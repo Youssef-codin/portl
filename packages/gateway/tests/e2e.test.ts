@@ -48,13 +48,18 @@ async function accessToken(ip: string, headers: Record<string, string>) {
 }
 
 describe('gateway with identity', () => {
-    test('takes a mobile client from sign-up to a product and back out', async () => {
+    test('takes a client from sign-up to a product and back out', async () => {
         const ip = '198.51.100.1';
-        const signedUp = await signUp(ip, 'mobile@example.com');
+        const signedUp = await signUp(ip, 'client@example.com');
         expect(signedUp.status).toBe(200);
-        const { token: session, user } = (await signedUp.json()) as { token: string; user: { id: string } };
-        await auth(ip, '/open-product', { product: 'blndr' }, bearer(session));
-        const token = await accessToken(ip, bearer(session));
+        const { token: raw, user } = (await signedUp.json()) as { token: string; user: { id: string } };
+        const cookie = signedUp.headers
+            .getSetCookie()
+            .map((value) => value.split(';')[0])
+            .join('; ');
+        const session = { cookie, origin: ORIGIN };
+        await auth(ip, '/open-product', { product: 'blndr' }, session);
+        const token = await accessToken(ip, session);
 
         const response = await gateway.call('/blndr/orders', { method: 'POST', headers: bearer(token) });
         expect(response.status).toBe(200);
@@ -64,13 +69,13 @@ describe('gateway with identity', () => {
         expect(received.headers['x-email-verified']).toBe('false');
 
         expect((await gateway.call('/pay/invoices', { headers: bearer(token) })).status).toBe(403);
-        expect((await gateway.call('/blndr/orders', { headers: bearer(session) })).status).toBe(401);
+        expect((await gateway.call('/blndr/orders', { headers: bearer(raw) })).status).toBe(401);
 
-        expect((await auth(ip, '/sign-out', {}, bearer(session))).status).toBe(200);
-        expect((await auth(ip, '/token', undefined, bearer(session))).status).toBe(401);
+        expect((await auth(ip, '/sign-out', {}, session)).status).toBe(200);
+        expect((await auth(ip, '/token', undefined, session)).status).toBe(401);
 
         const all = logs.join('\n');
-        for (const secret of [PASSWORD, session, token]) expect(all).not.toContain(secret);
+        for (const secret of [PASSWORD, raw, cookie, token]) expect(all).not.toContain(secret);
     });
 
     test('keeps a web client signed in with its cookie', async () => {

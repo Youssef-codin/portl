@@ -11,6 +11,12 @@ export const BASE_URL = 'http://localhost:3001/auth';
 export const ORIGIN = 'http://localhost:3001';
 export const PASSWORD = 'correct horse battery staple';
 
+export const cookieOf = (response: Response) =>
+    response.headers
+        .getSetCookie()
+        .map((cookie) => cookie.split(';')[0])
+        .join('; ');
+
 export async function createHarness(overrides: Partial<Config> = {}) {
     const database = `portl_test_${crypto.randomUUID().replaceAll('-', '')}`;
     const admin = createPool(ADMIN_URL);
@@ -53,14 +59,14 @@ export async function createHarness(overrides: Partial<Config> = {}) {
         });
     }
 
-    /** Returns the headers a mobile client would send for the new session. */
+    /** Returns the headers a browser would send for the new session. */
     async function startSession(path: 'sign-up' | 'sign-in', email: string) {
         const response = await call(`/auth/${path}/email`, {
             body: { email, password: PASSWORD, ...(path === 'sign-up' && { name: 'sara' }) },
         });
         expect(response.status).toBe(200);
         const { token, user } = (await response.json()) as { token: string; user: { id: string } };
-        return { token, userId: user.id, headers: { authorization: `Bearer ${token}` } };
+        return { token, userId: user.id, headers: { cookie: cookieOf(response), origin: ORIGIN } };
     }
 
     return { app, pool, call, startSession, close };
