@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
-import { JWKS_PATH } from '@portl/auth-contract';
+import { ACCESS_TOKEN_TTL_SECONDS, JWKS_PATH } from '@portl/auth-contract';
 import { createLocalJWKSet, decodeProtectedHeader, type JSONWebKeySet, jwtVerify } from 'jose';
 import { activateKey, listKeys, RETIRE_AFTER_MS, replaceAllKeys, retireKeys, stageKey } from '../src/keys.ts';
 import { createHarness, type Harness, ORIGIN, PASSWORD } from './harness.ts';
@@ -56,9 +56,17 @@ describe('signing key rotation', () => {
         await stageKey(identity.auth, identity.pool);
         await activateKey(identity.pool);
         await expect(retireKeys(identity.pool)).rejects.toThrow('may still be valid');
-        const justBefore = new Date(Date.now() + 15 * 60_000);
-        await expect(retireKeys(identity.pool, justBefore)).rejects.toThrow('may still be valid');
+        const signing = (await listKeys(identity.pool)).find((key) => key.state === 'signing');
+        const since = signing?.createdAt.getTime() as number;
+        // The token lifetime alone is not enough, as clocks differ; then the last millisecond of the wait.
+        for (const waited of [ACCESS_TOKEN_TTL_SECONDS * 1000, RETIRE_AFTER_MS - 1]) {
+            const early = retireKeys(identity.pool, new Date(since + waited));
+            await expect(early).rejects.toThrow('may still be valid');
+        }
         expect(await kids()).toHaveLength(2);
+
+        await retireKeys(identity.pool, new Date(since + RETIRE_AFTER_MS));
+        expect(await kids()).toHaveLength(1);
     });
 
     test('refuses steps out of order', async () => {
@@ -84,8 +92,8 @@ describe('signing key rotation', () => {
 });
 
 describe('BETTER_AUTH_SECRET rotation', () => {
-    test('keeps keys readable and mobile sessions, and signs web sessions out', async () => {
-        const mobile = await identity.startSession('sign-up', 'secret@example.com');
+    test('keeps keys readable and signs everyone out', async () => {
+        await identity.startSession('sign-up', 'secret@example.com');
         const web = await identity.call('/auth/sign-in/email', {
             headers: { origin: ORIGIN },
             body: { email: 'secret@example.com', password: PASSWORD },
@@ -96,7 +104,8 @@ describe('BETTER_AUTH_SECRET rotation', () => {
         const secrets = [{ version: 1, value: 'the-second-secret-which-is-long-enough' }];
         const restarted = identity.start({ secrets });
         expect((await restarted.call('/auth/token', { headers: { cookie } })).status).toBe(401);
-        const after = await token(mobile.headers, restarted);
+        const again = await restarted.startSession('sign-in', 'secret@example.com');
+        const after = await token(again.headers, restarted);
         expect(kid(after)).toBe(kid(before));
 
         await stageKey(restarted.auth, identity.pool);
@@ -106,18 +115,20 @@ describe('BETTER_AUTH_SECRET rotation', () => {
 
         // Nothing needs the first secret any more.
         const finished = identity.start({ secret: secrets[0]?.value, secrets });
-        await verify(await token(mobile.headers, finished), finished);
+        await verify(await token(again.headers, finished), finished);
     });
 
     test('cannot drop the old secret while a key still needs it', async () => {
-        const mobile = await identity.startSession('sign-up', 'early@example.com');
-        await token(mobile.headers);
+        const session = await identity.startSession('sign-up', 'early@example.com');
+        await token(session.headers);
         const value = 'the-second-secret-which-is-long-enough';
         const early = identity.start({ secret: value, secrets: [{ version: 1, value }] });
 
+        const again = await early.startSession('sign-in', 'early@example.com');
+
         const error = spyOn(console, 'error').mockImplementation(() => {});
         try {
-            expect((await early.call('/auth/token', { headers: mobile.headers })).status).toBe(500);
+            expect((await early.call('/auth/token', { headers: again.headers })).status).toBe(500);
         } finally {
             error.mockRestore();
         }
