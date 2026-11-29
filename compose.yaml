@@ -1,5 +1,12 @@
-# On the server: docker compose -f compose.yaml up -d --build
+# On the server (docs/deploy.md): docker compose -f compose.yaml up -d --build
 # Each service is given only the variables it needs: identity no AWS keys, a gateway no database or secret.
+
+# Docker keeps container logs for good unless told otherwise.
+x-logging: &logging
+    driver: json-file
+    options:
+        max-size: 10m
+        max-file: "5"
 
 x-gateway: &gateway
     build:
@@ -8,6 +15,7 @@ x-gateway: &gateway
         args:
             PACKAGE: gateway
     restart: unless-stopped
+    logging: *logging
     # So that SIGTERM stops the process instead of being ignored by PID 1.
     init: true
     # Not redis: a gateway serves without it.
@@ -31,6 +39,7 @@ services:
     caddy:
         image: caddy:2-alpine
         restart: unless-stopped
+        logging: *logging
         depends_on:
             - gateway-1
             - gateway-2
@@ -42,6 +51,7 @@ services:
         volumes:
             - ./infra/Caddyfile:/etc/caddy/Caddyfile:ro
             - caddy_data:/data
+            - caddy_config:/config
 
     gateway-1: *gateway
     gateway-2: *gateway
@@ -53,6 +63,7 @@ services:
             args:
                 PACKAGE: identity
         restart: unless-stopped
+        logging: *logging
         init: true
         # Spec: password hashing must not starve the gateways.
         cpus: 1
@@ -127,7 +138,22 @@ services:
     redis:
         image: redis:8-alpine
         restart: unless-stopped
+        logging: *logging
+        # Only one-minute counters: nothing to save to disk, and a bound so they cannot fill the server.
+        command:
+            [
+                "redis-server",
+                "--save",
+                "",
+                "--appendonly",
+                "no",
+                "--maxmemory",
+                "256mb",
+                "--maxmemory-policy",
+                "volatile-ttl",
+            ]
 
 volumes:
     caddy_data:
     redpanda_data:
+    caddy_config:

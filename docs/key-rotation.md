@@ -85,8 +85,8 @@ IAM allows two access keys per user, so the old one keeps working while the new 
 4. Send a request to each product through the gateway.
 5. Deactivate the old key. When nothing has broken, and IAM shows it unused, delete it.
 
-If a key has leaked, deactivate it **first**: products fail until step 3 is done, but whoever has the key
-can otherwise call them as any user.
+If a key has leaked, deactivate it **first**. Whoever has it can call the products as any user. Until step 3
+is done, product requests fail (gateway's key) or events wait and are retried (relay's).
 
 ## Google client secret
 
