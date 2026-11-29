@@ -45,7 +45,7 @@ export function createAuth(config: Config, pool: Pool) {
             },
         },
         plugins: [
-            productAccess(),
+            productAccess(pool),
             // Mobile keeps the session token in Keychain/Keystore and sends it as a bearer token.
             bearer(),
             jwt({

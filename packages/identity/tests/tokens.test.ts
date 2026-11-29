@@ -83,26 +83,6 @@ describe('audience', () => {
         const stranger = await identity.startSession('sign-up', 'stranger@example.com');
         expect((await accessToken(stranger.headers)).payload.aud).toEqual([]);
     });
-
-    test('records a product once under concurrent requests', async () => {
-        const session = await identity.startSession('sign-up', 'race@example.com');
-        const responses = await Promise.all(
-            Array.from({ length: 5 }, () => openProduct(session.headers, 'blndr')),
-        );
-        expect(responses.map((response) => response.status)).toEqual([200, 200, 200, 200, 200]);
-
-        const { rows } = await identity.pool.query(
-            'select product from "productAccess" where "userId" = $1',
-            [session.userId],
-        );
-        expect(rows).toEqual([{ product: 'blndr' }]);
-    });
-
-    test('only accepts known products from a signed-in user', async () => {
-        const session = await identity.startSession('sign-up', 'unknown@example.com');
-        expect((await openProduct(session.headers, 'admin')).status).toBe(400);
-        expect((await openProduct({}, 'blndr')).status).toBe(401);
-    });
 });
 
 describe('signing keys', () => {

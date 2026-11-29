@@ -8,12 +8,20 @@ export function describeError(error: unknown): string {
     return [`${error.name}${code}`, ...frames].join('\n');
 }
 
+// An email address, or any run long enough to be a token or a hash.
+const SENSITIVE = /\S*@\S*|\S{20,}/g;
+
 export function logLibraryMessage(level: string, message: unknown, ...args: unknown[]): void {
-    // Better Auth puts request values into messages after a colon ("Invalid callbackURL: <url>"), and
-    // a URL can carry a token, so nothing from the first colon or line break on is printed.
-    const parts = [typeof message === 'string' ? message.split(/[:\r\n]/, 1)[0] : describeError(message)];
+    // Better Auth puts request values into messages, mostly after a colon ("Invalid callbackURL: <url>")
+    // but not always, so the tail is cut and what is left is redacted too.
+    const parts = [
+        typeof message === 'string'
+            ? message.split(/[:\r\n]/, 1)[0]?.replace(SENSITIVE, '[redacted]')
+            : describeError(message),
+    ];
     for (const arg of args) {
         if (arg instanceof Error) parts.push(describeError(arg));
     }
-    console.error(`[identity] ${level}: ${parts.join(' ')}`);
+    const write = level === 'error' ? console.error : level === 'warn' ? console.warn : console.log;
+    write(`[identity] ${level}: ${parts.join(' ')}`);
 }

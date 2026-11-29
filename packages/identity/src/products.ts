@@ -1,6 +1,7 @@
 import { PRODUCTS, type Product } from '@portl/auth-contract';
-import type { AuthContext, BetterAuthPlugin } from 'better-auth';
+import { type AuthContext, type BetterAuthPlugin, generateId } from 'better-auth';
 import { createAuthEndpoint, sessionMiddleware } from 'better-auth/api';
+import type { Pool } from 'pg';
 import * as z from 'zod';
 
 const MODEL = 'productAccess';
@@ -18,7 +19,7 @@ export async function openedProducts(adapter: Adapter, userId: string): Promise<
 }
 
 /** Records which products a user has opened, which becomes the token's `aud`. */
-export const productAccess = () =>
+export const productAccess = (pool: Pool) =>
     ({
         id: 'product-access',
         schema: {
@@ -45,18 +46,13 @@ export const productAccess = () =>
                 },
                 async (ctx) => {
                     const userId = ctx.context.session.user.id;
-                    const { product } = ctx.body;
+                    // Not adapter.create: the adapter cannot skip a row that already exists.
+                    await pool.query(
+                        `insert into "${MODEL}" (id, "userId", product) values ($1, $2, $3)
+                         on conflict ("userId", product) do nothing`,
+                        [generateId(), userId, ctx.body.product],
+                    );
                     const { adapter } = ctx.context;
-                    const isOpen = async () => (await openedProducts(adapter, userId)).includes(product);
-
-                    if (!(await isOpen())) {
-                        try {
-                            await adapter.create({ model: MODEL, data: { userId, product } });
-                        } catch (error) {
-                            // A concurrent request may have won the unique index.
-                            if (!(await isOpen())) throw error;
-                        }
-                    }
                     return ctx.json({ products: await openedProducts(adapter, userId) });
                 },
             ),
