@@ -23,6 +23,9 @@ export async function verifySigV4(
     if (accessKeyId !== credentials.accessKeyId || region !== credentials.region || !signedHeaders) {
         return false;
     }
+    // The signer below writes its own token over the received one, so the signature cannot show a change.
+    const sessionToken = request.headers.get('x-amz-security-token');
+    if (sessionToken !== (credentials.sessionToken ?? null)) return false;
 
     const date = request.headers.get('x-amz-date') ?? '';
     const time = Date.parse(date.replace(/^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/, '$1-$2-$3T$4:$5:$6Z'));

@@ -21,8 +21,8 @@ async function signed(overrides: Partial<ConstructorParameters<typeof AwsV4Signe
     return { url: url.toString(), init: { method, headers, body: body as string } };
 }
 
-const status = async ({ url, init }: { url: string; init: RequestInit }) =>
-    (await stub(new Request(url, init))).status;
+const status = async ({ url, init }: { url: string; init: RequestInit }, on = stub) =>
+    (await on(new Request(url, init))).status;
 
 describe('local function URL', () => {
     test('runs the handler for a signed request', async () => {
@@ -67,5 +67,22 @@ describe('local function URL', () => {
         ];
         for (const changed of changes) expect(await status(changed)).toBe(403);
         expect(await status(original)).toBe(200);
+    });
+
+    test('rejects a session token that is not its own', async () => {
+        const temporary = createLocalStub({ ...credentials, sessionToken: 'session-1' });
+        const original = await signed({ sessionToken: 'session-1' });
+        const withToken = (token: string | null) => {
+            const headers = new Headers(original.init.headers);
+            if (token === null) headers.delete('x-amz-security-token');
+            else headers.set('x-amz-security-token', token);
+            return { url: original.url, init: { ...original.init, headers } };
+        };
+
+        expect(await status(original, temporary)).toBe(200);
+        expect(await status(withToken('session-2'), temporary)).toBe(403);
+        expect(await status(withToken(null), temporary)).toBe(403);
+        // Long-term credentials take no token at all.
+        expect(await status(original)).toBe(403);
     });
 });
