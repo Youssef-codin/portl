@@ -66,10 +66,14 @@ afterAll(async () => {
     await identity.close();
 });
 
-async function events(count: number): Promise<typeof received> {
+// By user: the relay is running throughout, so another test's event can arrive at any time.
+async function events(userId: string, count: number): Promise<typeof received> {
     const deadline = Date.now() + 3000;
     for (;;) {
-        const found = received.filter((request) => request.path === PRODUCT_EVENTS_PATH);
+        const found = received.filter(
+            ({ path, body }) =>
+                path === PRODUCT_EVENTS_PATH && (JSON.parse(body) as UserEvent).userId === userId,
+        );
         if (found.length >= count || Date.now() > deadline) return found;
         await Bun.sleep(20);
     }
@@ -117,20 +121,17 @@ describe('the product contract', () => {
     });
 
     test('shows the events a product receives', async () => {
-        await identity.pool.query('truncate outbox cascade');
-        received.length = 0;
-
         const response = await identity.call('/auth/sign-up/email', {
             body: { email: 'Mixed.Case@Example.com', password: PASSWORD, name: '' },
         });
-        const { token } = (await response.json()) as { token: string };
-        await events(1);
+        const { token, user } = (await response.json()) as { token: string; user: { id: string } };
+        await events(user.id, 1);
         const update = (body: object) => identity.call('/auth/update-user', { headers: bearer(token), body });
         expect((await update({ email: 'other@example.com' })).status).toBe(400);
         await update({ image: 'https://example.com/a.png' });
         await update({ name: '<b>\n' });
 
-        const sent = await events(2);
+        const sent = await events(user.id, 2);
         const bodies = sent.map(({ body }) => JSON.parse(body) as UserEvent);
         expect(bodies.map(({ type, email, username }) => [type, email, username])).toEqual([
             ['user.created', 'mixed.case@example.com', ''],
