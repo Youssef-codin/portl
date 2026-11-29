@@ -149,7 +149,11 @@ export const products = (url: string): Record<Product, string> => ({ nexuspay: u
 export async function startLimiter(url = TEST_REDIS_URL, prefix = `portl:test:${crypto.randomUUID()}`) {
     const redis = createRedis(url);
     await new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error(`no Redis at ${url}`)), 3000);
+        const timer = setTimeout(() => {
+            redis.disconnect();
+            // Not the URL, which may hold a password.
+            reject(new Error(`no Redis at ${new URL(url).host}`));
+        }, 3000);
         redis.once('ready', () => {
             clearTimeout(timer);
             resolve();

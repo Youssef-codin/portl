@@ -184,8 +184,13 @@ async function redisProxy() {
     }
 
     await listen();
+    // Keeps the password and database of the configured URL.
+    const url = new URL(TEST_REDIS_URL);
+    url.hostname = '127.0.0.1';
+    url.port = String(port);
+
     return {
-        url: `redis://127.0.0.1:${port}`,
+        url: url.href,
         stop,
         start: () => {
             mode = 'up';
