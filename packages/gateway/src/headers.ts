@@ -12,7 +12,9 @@ const HOP_BY_HOP = [
     'upgrade',
 ];
 const GATEWAY_OWNED = new Set(Object.values(PRODUCT_HEADERS).map((name) => name.toLowerCase()));
-const REPLACED = new Set(['host', 'content-length', 'expect', 'forwarded', 'x-real-ip']);
+// No longer set by the gateway, and still removed: a product that once read it would trust a client's value.
+const RETIRED = ['x-access-token'];
+const REPLACED = new Set(['host', 'content-length', 'expect', 'forwarded', 'x-real-ip', ...RETIRED]);
 
 function copyWithout(headers: Headers, drop: (name: string) => boolean): Headers {
     const named = (headers.get('connection') ?? '').split(',').map((name) => name.trim().toLowerCase());
@@ -53,16 +55,14 @@ export function identityRequestHeaders(
 export function productRequestHeaders(
     incoming: Headers,
     requestId: string,
-    user: { token: string; userId: string; emailVerified: boolean },
+    user: { userId: string; emailVerified: boolean },
 ): Headers {
-    // Products never see sessions, and get the access token only under its own name: the signature takes
-    // Authorization. x-amz-* would collide with it too.
+    // Spec: products never see sessions or access tokens. x-amz-* would collide with the signature.
     const headers = forwardHeaders(incoming, requestId, (name) => {
         return name === 'authorization' || name === 'cookie' || name.startsWith('x-amz-');
     });
     headers.set(PRODUCT_HEADERS.userId, user.userId);
     headers.set(PRODUCT_HEADERS.emailVerified, String(user.emailVerified));
-    headers.set(PRODUCT_HEADERS.accessToken, user.token);
     return headers;
 }
 

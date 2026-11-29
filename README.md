@@ -34,9 +34,9 @@ The one front door. Clients talk to it only.
 A bad or missing token is 401, a token for another product 403. Every response carries `X-Request-Id`,
 which is also in the gateway's log line.
 
-A product receives `X-User-Id`, `X-Email-Verified`, `X-Request-Id` and `X-Access-Token` (the access token,
-without `Bearer`), set by the gateway, and never `Authorization` or cookies from the client. `Set-Cookie`
-from a product is dropped. Requests to products are SigV4-signed for a Lambda function URL with `AWS_IAM` auth.
+A product receives `X-User-Id`, `X-Email-Verified` and `X-Request-Id`, set by the gateway, and never the
+access token or cookies. `Set-Cookie` from a product is dropped. Requests to products are SigV4-signed for
+a Lambda function URL with `AWS_IAM` auth.
 
 To add a product: its name in `PRODUCTS` (auth-contract), its prefix in `gateway/src/routes.ts`, and
 `<NAME>_URL` in the environment.
