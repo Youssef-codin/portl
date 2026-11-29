@@ -14,6 +14,7 @@ const server = Bun.serve({ port: config.port, fetch: app.fetch, development: fal
 console.log(`[identity] listening on port ${server.port}`);
 relay?.start();
 startSessionCleanup(pool);
+console.log(`[identity] Google login is ${config.google ? 'on' : 'off'}`);
 console.log(
     relay
         ? `[identity] publishing user events to ${config.relay?.brokers.join(', ')}`

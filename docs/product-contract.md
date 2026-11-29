@@ -106,9 +106,11 @@ user's. Do not log them.
 
 - `X-User-Id` is the one id for a person across all products. Treat it as an opaque, case-sensitive string
   (today it starts with `usr_`). Key your data on it, not on the email.
-- **Emails are not verified.** Nothing sends verification mail yet, so `X-Email-Verified` is `false` for
-  everyone, and anyone can sign up with an address they do not own. Never link accounts, invite or grant
-  access by matching an email.
+- **Most emails are not verified.** Nothing sends verification mail yet, so anyone can sign up with a
+  password and an address they do not own, and `X-Email-Verified` is `false`. It is `true` only once the user
+  has signed in with Google and Google vouched for that address. Never link accounts, invite or grant access
+  by matching an email unless `X-Email-Verified` is `true` on that user's request. Events do not say whether
+  an email is verified.
 - A user reaches you only if their access token's `aud` names your product. The user adds it themselves, so
   this is **not an approval**: any signed-in user can open any product.
 - A token lasts 15 minutes and is not checked against the session. After sign-out, requests can keep
@@ -117,7 +119,8 @@ user's. Do not log them.
 
 ### What your client app does
 
-1. Sign the user up or in at `/auth` (see the [README](../README.md#identity)).
+1. Sign the user up or in at `/auth`, with a password (see the [README](../README.md#identity)) or with
+   [Google](../README.md#google-login).
 2. Once per user and product: `POST /auth/open-product` with `{ "product": "<name>" }`.
 3. `GET /auth/token` with the session cookie, after step 2, to get an access token.
 4. Send `Authorization: Bearer <token>` on every request to your prefix. On a 401, get a new token and retry
@@ -212,7 +215,7 @@ Each record's key is the `userId`, and its value is the event as JSON:
 | `eventId`    | Unique per event, and the same if it is published again.                                 |
 | `type`       | `user.created` or `user.updated`.                                                        |
 | `userId`     | The same value as `X-User-Id`.                                                           |
-| `email`      | Lower-cased, unique among users, **not verified**.                                       |
+| `email`      | Lower-cased, unique among users, **may not be verified**.                                |
 | `username`   | The user's display name. Not unique. **Any string**: empty, very long, markup, newlines. |
 | `occurredAt` | When the change happened: ISO 8601, UTC, always six decimal places.                      |
 

@@ -1,6 +1,6 @@
 import { expect } from 'bun:test';
 import { createApp } from '../src/app.ts';
-import { createAuth, migrate } from '../src/auth.ts';
+import { type Auth, createAuth, migrate } from '../src/auth.ts';
 import type { Config } from '../src/config.ts';
 import { createPool } from '../src/db.ts';
 
@@ -10,12 +10,6 @@ const ADMIN_URL = process.env.TEST_DATABASE_URL ?? 'postgres://portl:portl@local
 export const BASE_URL = 'http://localhost:3001/auth';
 export const ORIGIN = 'http://localhost:3001';
 export const PASSWORD = 'correct horse battery staple';
-
-export const cookieOf = (response: Response) =>
-    response.headers
-        .getSetCookie()
-        .map((cookie) => cookie.split(';')[0])
-        .join('; ');
 
 export async function createHarness(overrides: Partial<Config> = {}, onUserChange?: () => void) {
     const database = `portl_test_${crypto.randomUUID().replaceAll('-', '')}`;
@@ -41,13 +35,27 @@ export async function createHarness(overrides: Partial<Config> = {}, onUserChang
         await admin.end();
     }
 
-    const auth = createAuth(config, pool, onUserChange);
     try {
-        await migrate(auth, pool);
+        await migrate(createAuth(config, pool, onUserChange), pool);
     } catch (error) {
         await close();
         throw error;
     }
+
+    /** An identity process on this database, as after a restart with a changed config. */
+    const start = (changes: Partial<Config> = {}) =>
+        client(createAuth({ ...config, ...changes }, pool, onUserChange));
+
+    return { ...start(), pool, start, close };
+}
+
+export const cookieOf = (response: Response) =>
+    response.headers
+        .getSetCookie()
+        .map((cookie) => cookie.split(';')[0])
+        .join('; ');
+
+function client(auth: Auth) {
     const app = createApp(auth);
 
     function call(path: string, init: { body?: unknown; headers?: Record<string, string> } = {}) {
@@ -69,7 +77,7 @@ export async function createHarness(overrides: Partial<Config> = {}, onUserChang
         return { token, userId: user.id, headers: { cookie: cookieOf(response), origin: ORIGIN } };
     }
 
-    return { app, auth, pool, call, startSession, close };
+    return { app, auth, call, startSession };
 }
 
 export type Harness = Awaited<ReturnType<typeof createHarness>>;
