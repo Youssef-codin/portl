@@ -6,6 +6,8 @@
         "packages/*"
     ],
     "scripts": {
+        "identity:migrate": "bun packages/identity/src/migrate.ts",
+        "identity:dev": "bun --watch packages/identity/src/server.ts",
         "typecheck": "bun run --filter '*' typecheck",
         "lint": "biome check .",
         "lint:fix": "biome check --write .",

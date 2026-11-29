@@ -1,0 +1,69 @@
+import { expect } from 'bun:test';
+import { createApp } from '../src/app.ts';
+import { createAuth, migrate } from '../src/auth.ts';
+import type { Config } from '../src/config.ts';
+import { createPool } from '../src/db.ts';
+
+// Deliberately not DATABASE_URL: Bun loads .env, which may point at a real database.
+const ADMIN_URL = process.env.TEST_DATABASE_URL ?? 'postgres://portl:portl@localhost:5433/portl';
+
+export const BASE_URL = 'http://localhost:3001/auth';
+export const ORIGIN = 'http://localhost:3001';
+export const PASSWORD = 'correct horse battery staple';
+
+export async function createHarness(overrides: Partial<Config> = {}) {
+    const database = `portl_test_${crypto.randomUUID().replaceAll('-', '')}`;
+    const admin = createPool(ADMIN_URL);
+    await admin.query(`create database ${database}`);
+
+    const url = new URL(ADMIN_URL);
+    url.pathname = `/${database}`;
+    const config: Config = {
+        databaseUrl: url.toString(),
+        secret: 'test-secret-that-is-long-enough-to-pass',
+        baseUrl: BASE_URL,
+        trustedOrigins: [],
+        port: 0,
+        rateLimit: false,
+        ...overrides,
+    };
+    const pool = createPool(config.databaseUrl);
+
+    async function close() {
+        await pool.end();
+        await admin.query(`drop database ${database} with (force)`);
+        await admin.end();
+    }
+
+    const auth = createAuth(config, pool);
+    try {
+        await migrate(auth);
+    } catch (error) {
+        await close();
+        throw error;
+    }
+    const app = createApp(auth);
+
+    function call(path: string, init: { body?: unknown; headers?: Record<string, string> } = {}) {
+        const { body, headers = {} } = init;
+        return app.request(new URL(path, ORIGIN).toString(), {
+            method: body === undefined ? 'GET' : 'POST',
+            headers: body === undefined ? headers : { 'content-type': 'application/json', ...headers },
+            body: body === undefined ? undefined : JSON.stringify(body),
+        });
+    }
+
+    /** Returns the headers a mobile client would send for the new session. */
+    async function startSession(path: 'sign-up' | 'sign-in', email: string) {
+        const response = await call(`/auth/${path}/email`, {
+            body: { email, password: PASSWORD, ...(path === 'sign-up' && { name: 'sara' }) },
+        });
+        expect(response.status).toBe(200);
+        const { token, user } = (await response.json()) as { token: string; user: { id: string } };
+        return { token, userId: user.id, headers: { authorization: `Bearer ${token}` } };
+    }
+
+    return { app, pool, call, startSession, close };
+}
+
+export type Harness = Awaited<ReturnType<typeof createHarness>>;
