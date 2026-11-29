@@ -164,9 +164,14 @@ describe('signing keys', () => {
         await withGateway([key], { maxAgeMs: 0, cooldownMs: 0 }, async (own, source) => {
             expect(await statusFrom(own, key)).toBe(200);
             source.keys = [next.jwk];
-            await statusFrom(own, key);
-            await Bun.sleep(50);
-            expect(await statusFrom(own, key)).toBe(401);
+            // The refresh runs behind the requests, which use the old keys until it lands.
+            const deadline = Date.now() + 2000;
+            let latest = await statusFrom(own, key);
+            while (latest === 200 && Date.now() < deadline) {
+                await Bun.sleep(10);
+                latest = await statusFrom(own, key);
+            }
+            expect(latest).toBe(401);
         });
     });
 
