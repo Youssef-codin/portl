@@ -6,6 +6,7 @@ const env = {
     BETTER_AUTH_URL: 'https://api.example.com/auth',
     NEXUSPAY_URL: 'https://abc.lambda-url.eu-central-1.on.aws/',
     BLNDR_URL: 'https://def.lambda-url.eu-central-1.on.aws',
+    REDIS_URL: 'redis://localhost:6379',
     AWS_REGION: 'eu-central-1',
     AWS_ACCESS_KEY_ID: 'id',
     AWS_SECRET_ACCESS_KEY: 'secret',

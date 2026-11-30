@@ -8,7 +8,7 @@ function required(name: string): string {
 
 const server = Bun.serve({
     port: Number(process.env.STUB_PORT || 3002),
-    hostname: '127.0.0.1',
+    hostname: process.env.STUB_HOST || '127.0.0.1',
     development: false,
     fetch: createLocalStub({
         region: required('AWS_REGION'),
