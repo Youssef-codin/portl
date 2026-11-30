@@ -1,0 +1,44 @@
+import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
+import type { Config } from './config.ts';
+import { type Env, requestContext } from './context.ts';
+import { createIdentityHandler } from './handlers/identity.ts';
+import { createProductHandler } from './handlers/product.ts';
+import { describeError } from './log.ts';
+import { isIdentityPath, matchRoute } from './routes.ts';
+import type { KeyCacheTiming } from './tokens.ts';
+
+/** The request limit of a Lambda function URL. */
+export const MAX_BODY_BYTES = 6 * 1024 * 1024;
+
+export interface AppOptions {
+    upstreamTimeoutMs?: number;
+    keys?: KeyCacheTiming;
+}
+
+export function createApp(config: Config, options: AppOptions = {}): Hono<Env> {
+    const { upstreamTimeoutMs = 30_000 } = options;
+    const forwardToIdentity = createIdentityHandler(config, upstreamTimeoutMs);
+    const forwardToProduct = createProductHandler(config, upstreamTimeoutMs, options.keys);
+    const app = new Hono<Env>();
+
+    app.use(requestContext(config.trustProxy));
+    app.use(
+        bodyLimit({ maxSize: MAX_BODY_BYTES, onError: (c) => c.json({ message: 'Payload Too Large' }, 413) }),
+    );
+
+    // Not Hono's path routes: those match its own parse of the path, not the one that is forwarded.
+    app.all('*', async (c) => {
+        const { pathname } = c.var.url;
+        if (isIdentityPath(pathname)) return forwardToIdentity(c);
+        const route = matchRoute(pathname);
+        return route ? forwardToProduct(c, route) : c.json({ message: 'Not Found' }, 404);
+    });
+
+    app.onError((error, c) => {
+        console.error(`[gateway] ${c.var.requestId} failed: ${describeError(error)}`);
+        return c.json({ message: 'Internal Server Error' }, 500);
+    });
+
+    return app;
+}
