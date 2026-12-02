@@ -1,0 +1,6 @@
+# Cluster settings applied on the broker's first start only. Later changes go through `rpk cluster config`.
+superusers: [admin]
+kafka_enable_authorization: true
+# Otherwise any container on the network could create users and ACLs.
+admin_api_require_auth: true
+auto_create_topics_enabled: false

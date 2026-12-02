@@ -7,6 +7,11 @@ x-local-aws: &local-aws
     AWS_SECRET_ACCESS_KEY: local-only-not-a-real-key
     AWS_SESSION_TOKEN: ""
 
+x-local-redpanda: &local-redpanda
+    RPK_PASS: local-admin
+    REDPANDA_IDENTITY_PASSWORD: local-identity
+    REDPANDA_STUB_PASSWORD: local-stub
+
 x-local-gateway: &local-gateway
     environment:
         <<: *local-aws
@@ -25,6 +30,7 @@ services:
         environment:
             DATABASE_URL: postgres://portl:portl@postgres:5432/portl
             BETTER_AUTH_URL: https://${API_DOMAIN:-localhost}/auth
+            KAFKA_PASSWORD: local-identity
 
     stub:
         build:
@@ -37,6 +43,18 @@ services:
             <<: *local-aws
             STUB_HOST: 0.0.0.0
             STUB_PORT: "3002"
+            KAFKA_BROKERS: redpanda:9092
+            KAFKA_USERNAME: stub
+            KAFKA_PASSWORD: local-stub
+
+    redpanda:
+        environment:
+            RP_BOOTSTRAP_USER: admin:local-admin
+        ports:
+            - "127.0.0.1:19092:19092"
+
+    redpanda-setup:
+        environment: *local-redpanda
 
     redis:
         ports:
