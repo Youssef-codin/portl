@@ -86,6 +86,7 @@ services:
     redpanda:
         image: docker.redpanda.com/redpandadata/redpanda:v26.1.21
         restart: unless-stopped
+        logging: *logging
         # The image's config is in developer mode, which skips fsync. It is turned off before the first
         # start, which is when developer mode would also write its own defaults.
         entrypoint:

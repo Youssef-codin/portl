@@ -46,14 +46,15 @@ email="smoke-$(date +%s)@example.com"
 # Passed in files, so that neither the password nor a token shows in the process list.
 (umask 077 && printf '{"email":"%s","password":"%s","name":"smoke"}' \
     "$email" "$(od -An -N18 -tx1 /dev/urandom | tr -d ' \n')" >"$dir/user.json")
-request "sign-up as $email" 200 -X POST "$base/auth/sign-up/email" \
-    -H 'content-type: application/json' --data-binary "@$dir/user.json"
-session=$(jq -r '.token // empty' "$dir/body")
-(umask 077 && echo "Authorization: Bearer $session" >"$dir/session")
+# The session is a cookie, and identity refuses a cookie POST without an Origin, as a browser would send.
+origin=$(cut -d/ -f1-3 <<<"$base")
+session=(-b "$dir/cookies" -H "Origin: $origin")
+request "sign-up as $email" 200 -X POST "$base/auth/sign-up/email" -c "$dir/cookies" \
+    -H "Origin: $origin" -H 'content-type: application/json' --data-binary "@$dir/user.json"
 
-request "open topr" 200 -X POST "$base/auth/open-product" -H "@$dir/session" \
+request "open topr" 200 -X POST "$base/auth/open-product" "${session[@]}" \
     -H 'content-type: application/json' -d '{"product":"topr"}'
-request "get an access token" 200 "$base/auth/token" -H "@$dir/session"
+request "get an access token" 200 "$base/auth/token" "${session[@]}"
 (umask 077 && echo "Authorization: Bearer $(jq -r '.token // empty' "$dir/body")" >"$dir/access")
 
 # The query and path have characters that a signature is easy to get wrong over.
@@ -67,8 +68,7 @@ request "signed POST with a body reaches the product" 200 -X POST "$base/pay/smo
     -H "@$dir/access" -H 'content-type: application/json' -d '{"hello":"world"}'
 check "the body arrives" '.body | fromjson | .hello == "world"'
 request "another product is refused" 403 "$base/blndr/smoke" -H "@$dir/access"
-request "the event path is not reachable" 404 -X POST "$base/pay/_portl/events" -H "@$dir/access"
-request "sign-out" 200 -X POST "$base/auth/sign-out" -H "@$dir/session" \
+request "sign-out" 200 -X POST "$base/auth/sign-out" "${session[@]}" \
     -H 'content-type: application/json' -d '{}'
 
 if ((failed)); then

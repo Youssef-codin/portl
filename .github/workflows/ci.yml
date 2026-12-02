@@ -63,6 +63,7 @@ jobs:
             - name: Check the server's Compose file alone
               run: docker compose -f compose.yaml config --quiet
             - run: docker compose up -d --build
+            - run: docker compose run --rm -T redpanda-setup
             - name: Migrate
               run: docker compose run --rm -T identity bun src/migrate.ts
             - name: Wait for Caddy and a gateway

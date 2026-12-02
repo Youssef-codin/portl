@@ -19,16 +19,18 @@ describe('compose.yaml', () => {
         expect(published).toEqual(['caddy']);
     });
 
-    test('gives AWS keys to the gateways and the relay only, from separate IAM users', () => {
+    test('gives AWS keys to the gateways only', () => {
         const holders = Object.keys(services).filter((name) => 'AWS_SECRET_ACCESS_KEY' in env(name));
-        expect(holders.sort()).toEqual(['gateway-1', 'gateway-2', 'identity']);
-        for (const gateway of ['gateway-1', 'gateway-2']) {
-            expect(env(gateway).AWS_ACCESS_KEY_ID).toBe(from('AWS_ACCESS_KEY_ID'));
-            expect(env(gateway).AWS_SECRET_ACCESS_KEY).toBe(from('AWS_SECRET_ACCESS_KEY'));
-        }
-        expect(env('identity').AWS_ACCESS_KEY_ID).toBe(from('RELAY_AWS_ACCESS_KEY_ID'));
-        expect(env('identity').AWS_SECRET_ACCESS_KEY).toBe(from('RELAY_AWS_SECRET_ACCESS_KEY'));
-        expect(env('identity')).not.toHaveProperty('AWS_SESSION_TOKEN');
+        expect(holders.sort()).toEqual(['gateway-1', 'gateway-2']);
+    });
+
+    test("gives identity's broker password to identity only, and the admin one to the broker", () => {
+        const holders = (variable: string) =>
+            Object.keys(services).filter((name) =>
+                Object.values(env(name)).some((value) => value.includes(from(variable))),
+            );
+        expect(holders('REDPANDA_IDENTITY_PASSWORD').sort()).toEqual(['identity', 'redpanda-setup']);
+        expect(holders('REDPANDA_ADMIN_PASSWORD').sort()).toEqual(['redpanda', 'redpanda-setup']);
     });
 
     test('gives a gateway no database or auth secret', () => {

@@ -1,7 +1,7 @@
 # Deploying
 
-From nothing to a running gateway: one Oracle server, Tailscale for admin access, a Neon database and a stub
-Lambda behind an IAM-authenticated function URL. The design is in [system-guide.html](system-guide.html).
+From nothing to a running gateway: one Oracle server running the gateways, identity and Redpanda,
+Tailscale for admin access, a Neon database and a stub Lambda behind an IAM-authenticated function URL. The design is in [system-guide.html](system-guide.html).
 
 **These steps have not been run against Oracle, Tailscale, Neon or AWS.** The Compose stack and
 `infra/smoke.sh` have been run locally and in CI against stand-ins. Console menus and free allowances change:
@@ -21,16 +21,17 @@ Decide, because it is awkward to change later:
 
 - **Regions.** Your Oracle home region cannot be changed. Put Neon and the Lambdas close to it.
 - **Where web apps live.** There is no CORS: a browser app must be on the same origin as the API. The
-  session cookie is `SameSite=Lax`. Mobile apps are not affected.
+  session cookie is `SameSite=Lax`.
 
 Know before real users arrive:
 
 - Emails are not verified and there is no password reset. Nothing sends mail.
 - Any signed-in user can open any product, so `aud` is not an approval.
-- Every subscribed product receives every user's email and name.
+- Every product that reads events receives every user's email and name.
 - Sign-in, sign-up and token share **10 requests a minute per IP address**. People behind one office or
   mobile carrier address share that.
-- Sign-in and `get-session` responses include the session token, so a web page's scripts can read it.
+- Sign-in and `get-session` responses include the raw session token. It is not accepted on its own: only the
+  signed `httpOnly` cookie is.
 - There are no dashboards or alerts.
 
 ## 1. Oracle: the server
@@ -102,7 +103,7 @@ refetch signing keys every 10 minutes and logins add more, and a compute that ne
 When the hours run out the database is suspended and **nobody can sign in or get a token**. Look at the usage
 page after the first week, and move to a paid plan before it matters.
 
-## 5. AWS: the stub Lambda and two IAM users
+## 5. AWS: the stub Lambda and the gateway's IAM user
 
 On your laptop, in the repo. `AWS_REGION` is the region for this and for the real products: the gateway signs for
 one region only.
@@ -133,13 +134,12 @@ aws lambda create-function-url-config --function-name portl-stub --auth-type AWS
 ```
 
 Note the `FunctionUrl` it prints. **Never use `--auth-type NONE`.** Add no resource-based permissions: the
-users below are in the same account, so their own policies are enough.
+user below is in the same account, so its own policy is enough.
 
-### The gateway's user and the relay's user
+### The gateway's user
 
-Two users, so that either key can be revoked or rotated without the other, and their use can be told apart.
-Both may call the function URL and nothing else. IAM cannot limit by path, so **either key can call a
-product as any user**.
+It may call the function URL and nothing else. IAM cannot limit by path, so **its key can call a product as
+any user**.
 
 ```sh
 FUNCTION="arn:aws:lambda:$AWS_REGION:$ACCOUNT:function:portl-stub"
@@ -162,20 +162,17 @@ cat > /tmp/portl-invoke.json <<JSON
     ]
 }
 JSON
-for user in portl-gateway portl-relay; do
-    aws iam create-user --user-name "$user"
-    aws iam put-user-policy --user-name "$user" --policy-name portl-invoke \
-        --policy-document file:///tmp/portl-invoke.json
-done
+aws iam create-user --user-name portl-gateway
+aws iam put-user-policy --user-name portl-gateway --policy-name portl-invoke \
+    --policy-document file:///tmp/portl-invoke.json
 ```
 
 Both actions are needed. The condition keys come from AWS's documentation; if step 8 gets 403 from the
-function, look here first. Create the keys when you are ready to paste them into the server's `.env` (step 6),
-since each secret is shown once:
+function, look here first. Create the key when you are ready to paste it into the server's `.env` (step 6),
+since the secret is shown once:
 
 ```sh
 aws iam create-access-key --user-name portl-gateway   # AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY
-aws iam create-access-key --user-name portl-relay     # RELAY_AWS_ACCESS_KEY_ID, RELAY_AWS_SECRET_ACCESS_KEY
 ```
 
 Do not save the output to a file. Also create an **AWS Budgets** alert: every request that passes the gateway
@@ -214,23 +211,23 @@ nothing needs opening there, and **Oracle's security list is what limits the pub
 git clone https://github.com/Youssef-codin/portl.git && cd portl
 cp infra/production.env.example .env && chmod 600 .env
 openssl rand -base64 32   # BETTER_AUTH_SECRET
+openssl rand -hex 24      # once for each REDPANDA_*_PASSWORD
 nano .env
 ```
 
-| Variable                                         | Value                                               |
-| ------------------------------------------------ | --------------------------------------------------- |
-| `API_DOMAIN`                                     | `api.example.com`                                   |
-| `BETTER_AUTH_URL`                                | `https://api.example.com/auth`, with no final `/`   |
-| `DATABASE_URL`                                   | from step 4                                         |
-| `BETTER_AUTH_SECRET`                             | the value just generated; keep a copy elsewhere     |
-| `AWS_REGION`                                     | the function's region                               |
-| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`     | `portl-gateway`'s key                               |
-| `RELAY_AWS_ACCESS_KEY_ID`, `..._SECRET_...`      | `portl-relay`'s key                                 |
-| `TOPR_URL`, `BLNDR_URL`                      | both the stub's `FunctionUrl` until products exist  |
-| `TOPR_EVENTS_URL`, `BLNDR_EVENTS_URL`        | for now `<FunctionUrl without final />/_portl/events` |
-| `TRUSTED_ORIGINS`, `GOOGLE_*`                    | empty unless needed (step 10)                       |
-
-Setting the events URLs to the stub tests the relay. **Read step 9 before any real product subscribes.**
+| Variable                                       | Value                                              |
+| ---------------------------------------------- | -------------------------------------------------- |
+| `API_DOMAIN`                                   | `api.example.com`                                  |
+| `BETTER_AUTH_URL`                              | `https://api.example.com/auth`, with no final `/`  |
+| `DATABASE_URL`                                 | from step 4                                        |
+| `BETTER_AUTH_SECRET`                           | the value just generated; keep a copy elsewhere    |
+| `AWS_REGION`                                   | the function's region                              |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`   | `portl-gateway`'s key                              |
+| `TOPR_URL`, `BLNDR_URL`                    | both the stub's `FunctionUrl` until products exist |
+| `REDPANDA_ADMIN_PASSWORD`                      | generated; set before the broker's first start     |
+| `REDPANDA_IDENTITY_PASSWORD`                   | generated                                          |
+| `REDPANDA_TOPR_PASSWORD`, `..._BLNDR_...`  | empty until that product reads events (step 9)     |
+| `TRUSTED_ORIGINS`, `GOOGLE_*`                  | empty unless needed (step 10)                      |
 
 ## 7. Start it
 
@@ -241,12 +238,13 @@ no `postgres` and no `stub`.
 ```sh
 docker compose build
 docker compose run --rm identity bun src/migrate.ts   # creates the tables; safe to repeat
+docker compose run --rm redpanda-setup                # broker users, topic and ACLs; safe to repeat
 docker compose up -d
 docker compose ps
 docker compose logs -f   # Ctrl+C to stop following
 ```
 
-The `-f compose.yaml` that [key-rotation.md](key-rotation.md) spells out does the same as that line. Expect identity to say `events go to: topr, blndr`, and Caddy to
+The `-f compose.yaml` that [key-rotation.md](key-rotation.md) spells out does the same as that line. Expect identity to say `publishing user events to redpanda:9092`, and Caddy to
 report that it obtained a certificate. Containers restart by themselves after a reboot.
 
 ## 8. Check it
@@ -258,21 +256,21 @@ infra/smoke.sh https://api.example.com
 ```
 
 It creates a user, calls the stub through the gateway with awkward paths and queries, and checks that a
-client cannot set `X-User-Id` or reach the event path. The signature has only ever been checked by a local
+client cannot set `X-User-Id`. The signature has only ever been checked by a local
 stand-in, so **a 403 from the signed requests** means either IAM (step 5) or how the request was signed;
 `docker compose logs` on the server shows the status the gateway got.
 
 Then check by hand:
 
-- [ ] Events landed. In Neon's SQL editor, `select subscriber, "sentAt", attempts, "lastError" from
-      outbox_delivery;` shows `sentAt` set. This also proves the relay's key works.
+- [ ] Events were published. In Neon's SQL editor, `select type, "sentAt", attempts, "lastError" from
+      outbox;` shows `sentAt` set for the smoke test's user.
 - [ ] Rate limits see real addresses. Run this from your laptop; some answers must be 429. Then, within the
       same minute, load the URL from another network (a phone off Wi-Fi): it must still answer.
       `for i in $(seq 1 70); do curl -s -o /dev/null -w '%{http_code}\n' -H "X-Forwarded-For: 10.0.0.$i" https://api.example.com/.well-known/jwks.json; done | sort | uniq -c`
 - [ ] Both gateways serve: `docker compose logs gateway-1 gateway-2` shows requests in each.
 - [ ] No secrets in logs, so this prints `0`:
       `docker compose logs | grep -cE 'eyJ|AKIA|postgres(ql)?://'`
-- [ ] From outside, only 80 and 443 answer: `nmap -Pn -p 22,80,443,3000,3001,6379 <public IP>`.
+- [ ] From outside, only 80 and 443 answer: `nmap -Pn -p 22,80,443,3000,3001,6379,9092,9644,19092 <public IP>`.
 - [ ] After `sudo reboot`, everything comes back.
 
 Then update [product-contract.md](product-contract.md): check its statements about Lambda (permissions,
@@ -281,30 +279,38 @@ been run against a real Lambda function URL" note.
 
 ## 9. Remove test data, then connect real products
 
-**An event the stub accepted counts as delivered to that product, for good.** Before a real product takes
-over a name, remove the test users and that name's delivery records. In Neon's SQL editor:
+Before real users sign up, remove the smoke test's users and their events. In Neon's SQL editor:
 
 ```sql
 delete from "user" where email like 'smoke-%@example.com';
 delete from outbox where email like 'smoke-%@example.com';
--- One per product being connected, so that it is sent every real user's events again.
-delete from outbox_delivery where subscriber = 'blndr';
 ```
 
-Order matters:
+The topic still has their events for 7 days, and a product's new consumer group would read them. If no real
+user has signed up yet, empty it too:
 
-1. Empty that product's `<NAME>_EVENTS_URL` in `.env` and `docker compose up -d identity`, so nothing more
-   goes to the stub.
-2. Run the SQL.
-3. Give the product team [product-contract.md](product-contract.md) and the ARNs of both IAM users
-   (`aws iam get-user --user-name portl-gateway --query User.Arn`, and `portl-relay`).
-4. Add the product's function ARN to both users' `portl-invoke` policy. A function in **another AWS
+```sh
+docker compose exec -e RPK_PASS redpanda rpk topic delete identity.user-events \
+    -X user=admin -X sasl.mechanism=SCRAM-SHA-256
+docker compose run --rm redpanda-setup
+```
+
+(`-e RPK_PASS` passes the admin password from your shell; `read -rs RPK_PASS && export RPK_PASS` first.)
+
+Then, for each product:
+
+1. Give its team [product-contract.md](product-contract.md) and the ARN of the gateway's user
+   (`aws iam get-user --user-name portl-gateway --query User.Arn`).
+2. Add the product's function ARN to `portl-gateway`'s `portl-invoke` policy. A function in **another AWS
    account** also needs the `add-permission` commands in the contract, run by its owner.
-5. Set `<NAME>_URL` and, once it stores events, `<NAME>_EVENTS_URL`. Then
-   `docker compose up -d gateway-1`, `gateway-2` and `identity`.
+3. Set `<NAME>_URL`, then `docker compose up -d gateway-1` and `gateway-2`.
 
-Until a product takes events, leave its events URL empty: events wait in the outbox and are all sent when it
-is set.
+**Events need a public TLS listener first.** AWS reads Redpanda from outside the server for each product's
+event source mapping, but this Compose file only has the internal listener. Redpanda needs a Kafka listener
+on a public port with TLS and SASL, a certificate for its hostname, and that port open in the Oracle security
+list. That is not built yet; until it is, leave `REDPANDA_<NAME>_PASSWORD` empty. Then set it, run
+`docker compose run --rm redpanda-setup`, and give the team the password and the listener's address for
+their mapping.
 
 ## 10. Optional: web apps and Google login
 
@@ -323,6 +329,7 @@ is set.
 git pull
 docker compose build
 docker compose run --rm identity bun src/migrate.ts
+docker compose run --rm redpanda-setup
 docker compose up -d --no-deps identity
 docker compose up -d --no-deps gateway-1 && sleep 15
 docker compose up -d --no-deps gateway-2
@@ -338,14 +345,18 @@ migration. Migrations only add things.
 
 - `rate limits are off` in a gateway's log: Redis is down or too slow, and nothing is limited. Redis has no
   password and relies on not being published.
-- Unsent events: `select * from outbox_delivery where "sentAt" is null;`, and
-  `select "eventId", type from outbox where "fannedOutAt" is null;` for those the relay has not picked up.
-  Nothing alerts on them, and sent events, with names and emails, are never cleaned up.
+- Unsent events: `select "eventId", type, attempts, "lastError" from outbox where "sentAt" is null;`.
+  Nothing alerts on them. Sent ones, with names and emails, are deleted after 7 days.
+- A product falling behind: `rpk group describe <product>` in the `redpanda` container (with the admin login
+  as above) shows its lag.
 - Neon's compute hours (step 4), the AWS bill, and the disk (`df -h`; `docker image prune` after updates).
 - Security updates: `sudo apt update && sudo apt upgrade`. Newer base images:
   `docker compose build --pull && docker compose pull`, then update as above.
 
-**Backups:** the data is in Neon; check how far back your plan can restore. `.env` is only on the server:
+**Backups:** the data is in Neon; check how far back your plan can restore. Redpanda's is on the server's
+disk only: losing it loses events no product has read yet. Identity's last 7 days can be published again
+with `update outbox set "sentAt" = null, attempts = 0, "nextAttemptAt" = now();`, and products skip the
+`eventId`s they have handled. `.env` is only on the server:
 keep `BETTER_AUTH_SECRET` (and `BETTER_AUTH_SECRETS`) somewhere safe, because the stored signing keys cannot
 be read without it.
 
