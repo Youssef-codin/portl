@@ -7,6 +7,8 @@
         "typecheck": "tsc --noEmit"
     },
     "dependencies": {
+        "@platformatic/kafka": "^2.20.0",
+        "@portl/auth-contract": "workspace:*",
         "aws4fetch": "^1.0.20"
     }
 }

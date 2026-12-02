@@ -10,11 +10,14 @@ import { jwt } from 'better-auth/plugins';
 import type { Pool } from 'pg';
 import type { Config } from './config.ts';
 import { logLibraryMessage } from './log.ts';
+import { migrateOutbox } from './outbox.ts';
 import { openedProducts, productAccess } from './products.ts';
 
 const DAY_SECONDS = 24 * 60 * 60;
 
-export function createAuth(config: Config, pool: Pool) {
+/** `onUserChange` runs after a user has been created or updated, once that has committed. */
+export function createAuth(config: Config, pool: Pool, onUserChange: () => void = () => {}) {
+    const userChanged = async () => onUserChange();
     const auth = betterAuth({
         baseURL: config.baseUrl,
         basePath: AUTH_BASE_PATH,
@@ -30,6 +33,8 @@ export function createAuth(config: Config, pool: Pool) {
         // JWKS is served at the root instead (see app.ts).
         disabledPaths: ['/jwks'],
         emailAndPassword: { enabled: true },
+        // The events themselves are written by database triggers (outbox.ts).
+        databaseHooks: { user: { create: { after: userChanged }, update: { after: userChanged } } },
         session: {
             expiresIn: 7 * DAY_SECONDS,
             updateAge: DAY_SECONDS,
@@ -69,7 +74,8 @@ export function createAuth(config: Config, pool: Pool) {
 
 export type Auth = ReturnType<typeof createAuth>;
 
-export async function migrate(auth: Auth): Promise<void> {
+export async function migrate(auth: Auth, pool: Pool): Promise<void> {
     const { runMigrations } = await getMigrations(auth.options);
     await runMigrations();
+    await migrateOutbox(pool);
 }

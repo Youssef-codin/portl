@@ -1,3 +1,4 @@
+import { consumeUserEvents } from './events.ts';
 import { createLocalStub } from './local.ts';
 
 function required(name: string): string {
@@ -19,3 +20,14 @@ const server = Bun.serve({
 });
 
 console.log(`[stub] listening on port ${server.port}`);
+
+const brokers = process.env.KAFKA_BROKERS?.split(',').filter(Boolean) ?? [];
+if (brokers.length > 0) {
+    const username = required('KAFKA_USERNAME');
+    await consumeUserEvents(
+        { brokers, username, password: required('KAFKA_PASSWORD'), groupId: username },
+        // Never the email or name.
+        (event) => console.log(`[stub] ${event.type} ${event.eventId} for ${event.userId}`),
+    );
+    console.log(`[stub] reading user events as ${username}`);
+}
