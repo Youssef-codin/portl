@@ -5,46 +5,44 @@ product receives and what it must do. It describes what the gateway and identity
 [system-guide.html](system-guide.html).
 
 A product is an HTTPS service on a Lambda function URL. Users reach it only through the gateway, and
-identity tells it about users with events. The gateway checks who the user is. **What that user may do in
+identity tells it about users with events on Redpanda. The gateway checks who the user is. **What that user may do in
 your product is yours to decide.**
 
 ## You must
 
 1. Expose your function URL with `AWS_IAM` auth only.
-2. Grant invoke to the AWS identity of the gateway (and of the event relay, if you take events), and to
-   nobody else.
+2. Grant invoke to the AWS identity of the gateway, and to nobody else.
 3. Take the user from `X-User-Id`, and trust no other request header about who the user is.
 4. Never handle passwords, sessions or access tokens. Do not ask your clients to send them in a body,
    query string or header of your own.
 5. Do your own authorisation. Reaching you does not mean the user was approved for anything.
-6. If you take events: accept repeats, in any order, and keep user requests away from the event handler.
+6. If you take events: give your Lambda an event source mapping that reads them as your own consumer group,
+   throw from your handler if you could not store them, and accept repeats.
 
 ## Setting up
 
-| What           | Value                                                                      |
-| -------------- | -------------------------------------------------------------------------- |
-| Auth type      | `AWS_IAM`                                                                  |
-| Region         | The one the gateway and relay sign for (`AWS_REGION`). Ask the operator.   |
-| Product URL    | Your function URL's origin, with no path or query. Set as `<NAME>_URL`.    |
-| Events URL     | Optional. Must have the path `/_portl/events`. Set as `<NAME>_EVENTS_URL`. |
-| Who may invoke | The gateway's and relay's IAM principal. Ask the operator for the ARN(s).  |
+| What           | Value                                                                   |
+| -------------- | ----------------------------------------------------------------------- |
+| Auth type      | `AWS_IAM`                                                               |
+| Region         | The one the gateway signs for (`AWS_REGION`). Ask the operator.         |
+| Product URL    | Your function URL's origin, with no path or query. Set as `<NAME>_URL`. |
+| Who may invoke | The gateway's IAM principal. Ask the operator for the ARN.              |
 
 A function URL needs both `lambda:InvokeFunctionUrl` and `lambda:InvokeFunction`. If your function is in a
 different AWS account from that principal, grant both on your function (and the operator must allow both on
-their side). Run the pair once for each principal, with `<who>` set to `gateway` or `relay`, because
-statement ids must differ within a function's policy. One principal for both needs one run.
+their side).
 
 ```sh
 aws lambda add-permission --function-name <function> \
-    --statement-id portl-<who>-url --action lambda:InvokeFunctionUrl \
+    --statement-id portl-gateway-url --action lambda:InvokeFunctionUrl \
     --principal <arn> --function-url-auth-type AWS_IAM
 aws lambda add-permission --function-name <function> \
-    --statement-id portl-<who>-invoke --action lambda:InvokeFunction \
+    --statement-id portl-gateway-invoke --action lambda:InvokeFunction \
     --principal <arn> --invoked-via-function-url
 ```
 
 `AWS_IAM` lets in every principal that has been granted invoke, including ones in your own account with a
-broad IAM policy. Any of them can set `X-User-Id` to anyone, or send you made-up events.
+broad IAM policy. Any of them can set `X-User-Id` to anyone.
 
 ### Being added to the gateway
 
@@ -54,9 +52,9 @@ broad IAM policy. Any of them can set `X-User-Id` to anyone, or send you made-up
 | blndr    | `/blndr` |
 
 A new product is a change on our side: its name in `PRODUCTS` (`packages/auth-contract`), its prefix in
-`packages/gateway/src/routes.ts`, `<NAME>_URL` (and `<NAME>_EVENTS_URL`) in the environment and in
-`compose.yaml`, invoke permission in the gateway's and relay's IAM policy, and a redeploy of the gateway and
-identity.
+`packages/gateway/src/routes.ts`, `<NAME>_URL` in the environment and in `compose.yaml`, invoke permission
+in the gateway's IAM policy, and a redeploy of the gateway and identity. To read events, also a broker user
+(`infra/redpanda/setup.sh` and `REDPANDA_<NAME>_PASSWORD`).
 
 ## Requests
 
@@ -66,8 +64,6 @@ sent.
 - `.` and `..` segments are resolved before routing.
 - The query string is re-encoded: `a+b` arrives as `a%20b` (send a literal plus as `%2B`), `flag` arrives as
   `flag=`, and parameters with an empty name are dropped. Order and repeats are kept.
-- A path containing `_portl` in any case, plain or percent-encoded once or twice, is answered 404 by the
-  gateway. Do not use it in your own routes.
 - A body may be at most 6 MB (6 × 1024 × 1024 bytes). That is the gateway's limit; less may fit through
   Lambda, which allows 6 MB for the whole request payload. A binary body is base64-encoded in it, a third
   larger, so 4.5 MB of binary is already too much.
@@ -117,7 +113,7 @@ user's. Do not log them.
 
 1. Sign the user up or in at `/auth` (see the [README](../README.md#identity)).
 2. Once per user and product: `POST /auth/open-product` with `{ "product": "<name>" }`.
-3. `GET /auth/token` with the session, after step 2, to get an access token.
+3. `GET /auth/token` with the session cookie, after step 2, to get an access token.
 4. Send `Authorization: Bearer <token>` on every request to your prefix. On a 401, get a new token and retry
    once.
 
@@ -147,7 +143,7 @@ function may still finish the work, so make operations that matter safe to repea
 | 400    | The `Host` header is malformed.                                                 |
 | 401    | Missing, invalid or expired access token. Sent with `WWW-Authenticate: Bearer`. |
 | 403    | A valid token whose `aud` does not name your product.                           |
-| 404    | No such prefix, or the path contains `_portl`.                                  |
+| 404    | No such prefix.                                                                 |
 | 413    | Body over 6 MB.                                                                 |
 | 429    | Over the rate limit. `Retry-After` says how many seconds to wait.               |
 | 500    | The gateway itself failed.                                                      |
@@ -169,15 +165,30 @@ window boundary, and if Redis is down nothing is limited. Protect anything expen
 
 ## Events
 
-Subscribers get `user.created` when a user signs up and `user.updated` when their name or email changes.
+Identity publishes `user.created` when a user signs up and `user.updated` when their name or email changes.
 These are the only two types. Through today's API only the name can change.
 
-**Every subscriber gets every user's events**, whether or not that user has opened the product. Events carry
-names and emails: handle them as personal data.
+**Every product that reads events gets every user's events**, whether or not that user has opened the
+product. Events carry names and emails: handle them as personal data.
 
-Each event is one `POST /_portl/events` with `Content-Type: application/json`, SigV4-signed. It has no
-`X-User-Id`, `X-Email-Verified` or `X-Request-Id`. In a function URL event, check `isBase64Encoded` before
-parsing the body.
+Your Lambda does not connect to the broker. You create an **event source mapping for self-managed Kafka**
+on it, and AWS reads the topic for you and invokes your function with batches of records.
+
+| What              | Value                                                                              |
+| ----------------- | ---------------------------------------------------------------------------------- |
+| Bootstrap servers | Redpanda, speaking the Kafka protocol over TLS. Ask the operator for the address.  |
+| Authentication    | `SASL_SCRAM_256_AUTH`. The user is your product's name; ask for its password.      |
+| Secret            | That user and password in AWS Secrets Manager, readable by the function's role.    |
+| Topic             | `identity.user-events`                                                             |
+| Consumer group    | Your product's name. It is the only group your user may join.                      |
+| Starting position | `TRIM_HORIZON`, the oldest event the topic still has.                              |
+
+Your user may read the topic and nothing else. Only identity may publish to it, so every event on it came
+from identity. AWS invokes your function with `eventSource: "SelfManagedKafka"` and the records grouped by
+`<topic>-<partition>`, each `value` base64-encoded. `createEventsHandler` in `packages/stub-product` is a
+short example. A function that also has a function URL tells the two apart by `eventSource`.
+
+Each record's key is the `userId`, and its value is the event as JSON:
 
 ```json
 {
@@ -192,7 +203,7 @@ parsing the body.
 
 | Field        | Meaning                                                                                  |
 | ------------ | ---------------------------------------------------------------------------------------- |
-| `eventId`    | Unique per event, and the same on every retry and for every subscriber.                  |
+| `eventId`    | Unique per event, and the same if it is published again.                                 |
 | `type`       | `user.created` or `user.updated`.                                                        |
 | `userId`     | The same value as `X-User-Id`.                                                           |
 | `email`      | Lower-cased, unique among users, **not verified**.                                       |
@@ -204,34 +215,22 @@ events were introduced has a `user.created` with the values they had at that poi
 
 ### Delivery
 
-- **Answer 2xx only once the event is stored.** Any 2xx marks it delivered to you, for good. In a function
-  URL handler, set `statusCode` explicitly: a JSON result without one counts as 200.
-- Anything else, including a redirect, or no answer within 10 s (cold start included), is retried after 5 s,
-  doubling to at most 15 minutes, with no last attempt.
-- Delivery is **at least once**: accept a repeated `eventId`.
-- There is **no ordering**. A `user.updated` can arrive before that user's `user.created`. For either type,
-  create the user if you do not have them, and overwrite only if `occurredAt` is newer than what you stored.
-  Compare it to the microsecond. A JavaScript `Date` stops at milliseconds; comparing the strings works.
-- Expect several deliveries at once.
-- When you start subscribing, you are sent all earlier events.
-- Delivery normally starts right after the change. It is not guaranteed: do not assume the event has arrived
-  when the user's first request does. Handle an `X-User-Id` you have not seen.
-
-### Keep users away from the event handler
-
-The gateway signs user requests with credentials your function accepts, so the signature alone does not
-tell you a request came from the relay. The path does: the gateway forwards no path containing `_portl`.
-
-- Run the event handler only for `POST` on exactly `/_portl/events`. No aliases, rewrites or prefix matches.
-- Do not decode the path again before routing, and never take the path from a header.
-- Also reject any request there that has `X-User-Id`. Every request the gateway forwards has it and no event
-  does.
+- **Return only once the batch is stored.** If your handler throws, AWS invokes it again with the same batch,
+  and your group's offsets move on only after a batch succeeds.
+- Delivery is **at least once**: skip an `eventId` you have already handled. Ideally record it in the same
+  transaction that applies the event.
+- **One user's events arrive in order**: a `user.updated` never comes before that user's `user.created`.
+  Different users' events can interleave in any order.
+- A new consumer group starts from the oldest event the topic still has. Events are kept for **7 days**, so
+  users older than that reach you only through their requests.
+- Events are normally published right after the change. It is not guaranteed: do not assume the event has
+  arrived when the user's first request does. Handle an `X-User-Id` you have not seen.
 
 ## Trying it locally
 
 The [Compose stack](../README.md#the-whole-stack-in-compose) runs everything with a stub product
 (`packages/stub-product`) behind both prefixes. It answers each request with what it received, so you can
-see your requests as your product would. It checks signatures as `AWS_IAM` auth would. It is a stand-in:
+see your requests as your product would, and logs the events it reads as the `stub` group, calling its batch handler as an event source mapping would. It checks signatures as `AWS_IAM` auth would. It is a stand-in:
 **nothing here has been run against a real Lambda function URL yet.** Statements about Lambda itself (the
 permissions, the event and result formats) come from AWS's documentation and Lambda's behaviour as we
 understand it.
