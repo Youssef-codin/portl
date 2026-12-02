@@ -1,14 +1,15 @@
 # Key rotation
 
-Four secrets can be rotated. Commands are for the server; locally, `bun run identity:keys <command>` replaces
+Five secrets can be rotated. Commands are for the server; locally, `bun run identity:keys <command>` replaces
 the `docker compose ... keys-cli.ts` form.
 
-| Secret               | Held by                                       | When                        |
-| -------------------- | --------------------------------------------- | --------------------------- |
-| Token signing key    | identity's database (`jwks`), encrypted       | On a schedule, or if leaked |
-| `BETTER_AUTH_SECRET` | identity's environment                        | If leaked, or by policy     |
-| AWS access key       | the environment of the gateways and the relay | On a schedule, or if leaked |
-| Google client secret | identity's environment                        | If leaked, or by policy     |
+| Secret                 | Held by                                         | When                        |
+| ---------------------- | ----------------------------------------------- | --------------------------- |
+| Token signing key      | identity's database (`jwks`), encrypted         | On a schedule, or if leaked |
+| `BETTER_AUTH_SECRET`   | identity's environment                          | If leaked, or by policy     |
+| AWS access key         | the gateways' environment                       | On a schedule, or if leaked |
+| Google client secret   | identity's environment                          | If leaked, or by policy     |
+| Redpanda user password | the server's `.env`, and the user's own service | If leaked, or by policy     |
 
 For short:
 
@@ -53,8 +54,8 @@ treat sessions as leaked too: `delete from session;` signs everyone out.
 It encrypts the stored signing keys and signs cookies. **Never just replace it**: identity could no longer
 read the signing keys, and would issue no tokens.
 
-Effect of rotating it: **web users are signed out** (their cookie is signed with the old secret). Mobile
-sessions continue. Product requests are not interrupted; identity restarts, so `/auth` is briefly down.
+Effect of rotating it: **users are signed out** (their cookie is signed with the old secret). Product
+requests with a current access token are not interrupted; identity restarts, so `/auth` is briefly down.
 
 1. Generate a new value: `openssl rand -base64 32`.
 2. Add `BETTER_AUTH_SECRETS=1:<new>` to `.env`. **Leave `BETTER_AUTH_SECRET` as it is.** Then
@@ -79,10 +80,9 @@ IAM allows two access keys per user, so the old one keeps working while the new 
 1. Create a second access key for the IAM user.
 2. Put it in `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` in `.env`.
 3. Recreate one container at a time, waiting for each to be up:
-   `docker compose -f compose.yaml up -d --no-deps gateway-1`, then `gateway-2`, then `identity` (its relay
-   signs too). A request in flight on a stopping gateway can fail.
-4. Send a request to each product through the gateway, and check for unsent events
-   (see the [README](../README.md#events)).
+   `docker compose -f compose.yaml up -d --no-deps gateway-1`, then `gateway-2`. A request in flight on a
+   stopping gateway can fail.
+4. Send a request to each product through the gateway.
 5. Deactivate the old key. When nothing has broken, and IAM shows it unused, delete it.
 
 If a key has leaked, deactivate it **first**: products fail until step 3 is done, but whoever has the key
@@ -93,3 +93,19 @@ can otherwise call them as any user.
 Add a second secret to the OAuth client in Google's console, put it in `GOOGLE_CLIENT_SECRET`, run
 `docker compose -f compose.yaml up -d identity`, try a web sign-in, then disable the old one. Sessions are
 not affected. **Not tried**: there are no real Google credentials yet.
+
+## Redpanda passwords
+
+Each broker user (`identity`, and one per product) has one password. Changing it does not end connections
+that have already logged in; only new logins need the new one. Tried locally for `identity`.
+
+1. Set the new `REDPANDA_<USER>_PASSWORD` in `.env`.
+2. `docker compose -f compose.yaml run --rm redpanda-setup`, which also resets existing passwords.
+3. For `identity`: `docker compose -f compose.yaml up -d identity`. For a product: give its team the new
+   password and have them restart their consumer.
+4. For `identity`, check for unsent events (see the [README](../README.md#events)).
+
+A leaked product password lets its holder read every user event: rotate it at once, then
+`docker compose -f compose.yaml restart redpanda` to end every connection, including theirs. Identity and
+the products reconnect; events wait in the outbox meanwhile. The admin password is
+set on the broker's first start only; change it with `rpk security user update admin` and then in `.env`.
