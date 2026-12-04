@@ -2,10 +2,10 @@
 
 API gateway and shared identity for topr and Blndr. Bun monorepo:
 
-- `packages/gateway`: Hono. Token checks, rate limits, header rewriting, signing requests to products.
+- `packages/gateway`: Hono. Token checks, rate limits, header rewriting, SigV4 signing.
 - `packages/identity`: Hono + Better Auth on Postgres (Neon), plus the outbox relay.
 - `packages/auth-contract`: claims, headers and event shapes shared by both and by products.
-- `packages/stub-product`: stand-in product container.
+- `packages/stub-product`: stand-in Lambda for a product.
 - `infra/`: Caddy and server setup.
 
 The spec is [docs/system-guide.html](docs/system-guide.html). Read it before writing a feature. Follow its
@@ -22,7 +22,7 @@ build order. If the code has to differ from it, say so in the PR description.
 ## Rules that must always hold
 
 - No request reaches a product without a valid token whose audience names that product.
-- Only the gateway holds the key that signs requests to products, and only the event relay can publish identity's events.
+- Only the gateway holds AWS credentials that can invoke the products, and only the event relay can publish identity's events.
 - A client can never set `X-User-Id` itself.
 - Only identity holds the token-signing private key.
 - No password, session, token or key appears in a log.
