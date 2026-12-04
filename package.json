@@ -12,7 +12,8 @@
         "gateway:dev": "bun --watch packages/gateway/src/server.ts",
         "stub:dev": "bun --watch packages/stub-product/src/server.ts",
         "stub:build": "bun build packages/stub-product/src/handler.ts --target=node --outfile=dist/stub/index.mjs",
-        "typecheck": "bun run --filter '*' typecheck",
+        "typecheck": "bun run --filter '*' typecheck && bun run typecheck:infra",
+        "typecheck:infra": "sst install && tsc -p tsconfig.sst.json",
         "lint": "biome check .",
         "lint:fix": "biome check --write .",
         "format": "biome format --write .",
@@ -21,6 +22,7 @@
     "devDependencies": {
         "@biomejs/biome": "^2.6.9",
         "@types/bun": "^1.4.5",
+        "sst": "4.17.2",
         "typescript": "^5.9.3"
     }
 }
