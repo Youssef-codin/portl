@@ -2,6 +2,7 @@
 
 One login shared by topr and Blndr, and one front door for every request.
 The design is in [docs/system-guide.html](docs/system-guide.html).
+Teams building a product start at [docs/product-contract.md](docs/product-contract.md).
 
 ## Develop
 
