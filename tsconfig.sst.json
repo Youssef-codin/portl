@@ -1,0 +1,11 @@
+{
+    "extends": "./.sst/platform/tsconfig.json",
+    "compilerOptions": {
+        "noEmit": true,
+        "strict": true,
+        "skipLibCheck": true,
+        "typeRoots": ["./.sst/platform/node_modules/@types"],
+        "types": ["node"]
+    },
+    "include": ["sst.config.ts", ".sst/platform/config.d.ts"]
+}

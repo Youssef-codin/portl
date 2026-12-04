@@ -24,6 +24,10 @@ Local Postgres listens on port 5433, Redis on 6379 and Redpanda on 19092. The te
 own databases and `portl.test.*` topics, and write short-lived Redis keys under `portl:test:`; set
 `TEST_DATABASE_URL`, `TEST_REDIS_URL` or `TEST_KAFKA_BROKERS` to use other servers.
 
+`bun typecheck` also checks `sst.config.ts`. The first run downloads SST's providers into `.sst/`, which
+takes a minute; it needs no cloud account. Set `SST_TELEMETRY_DISABLED=1` to keep SST from reporting usage.
+Deploying is in [docs/deploy.md](docs/deploy.md).
+
 ## The whole stack in Compose
 
 Caddy, two gateways, identity (capped at one CPU), Redis, and locally Postgres and the stub. Needs

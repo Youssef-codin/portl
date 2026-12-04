@@ -7,3 +7,6 @@ dist/
 !.env.example
 
 .claude/
+
+# SST: providers and local state
+.sst/
