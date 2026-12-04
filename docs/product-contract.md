@@ -85,13 +85,19 @@ function URL event, header names are lower-case (`x-user-id`).
 `Authorization` and `Cookie` (so you never see a token or session), `Host`, `Forwarded`, `X-Forwarded-*`,
 `X-Real-IP`, `X-Amz-*`, `Content-Length` and `Expect` as the client sent them, and hop-by-hop headers.
 
+Headers that some frameworks use to override the path or host are removed too, including spellings with `_`
+for `-`: `X-Original-URL`, `X-Original-URI`, `X-Original-Path`, `X-Original-Host`, `X-Rewrite-URL`,
+`X-Override-URL`, `X-Request-URI`, `X-Envoy-Original-Path`, `X-Matched-Path`, `X-Invoke-Path`,
+`X-Script-Name`, `X-Host` and `X-HTTP-Host-Override`.
+
 You therefore do not learn the client's IP address, or the public host and prefix the client used.
 
 ### Headers that are the client's own
 
 Every other header passes through unchanged and is **untrusted**. That includes names that look official,
-such as `X-User-Email` or `X-Admin`, and ones some web frameworks act on, such as `X-Original-URL` and
-`X-Rewrite-URL`. Turn off any framework feature that takes the path or the user from a header.
+such as `X-User-Email` or `X-Admin`. The list of override headers above cannot cover every framework, and
+method overrides such as `X-HTTP-Method-Override` are not removed. Turn off any framework feature that takes
+the path, method or user from a header.
 
 An `Authorization` header or `X-Amz-*` headers that you do see are the gateway's AWS signature, not the
 user's. Do not log them.
@@ -100,9 +106,11 @@ user's. Do not log them.
 
 - `X-User-Id` is the one id for a person across all products. Treat it as an opaque, case-sensitive string
   (today it starts with `usr_`). Key your data on it, not on the email.
-- **Emails are not verified.** Nothing sends verification mail yet, so `X-Email-Verified` is `false` for
-  everyone, and anyone can sign up with an address they do not own. Never link accounts, invite or grant
-  access by matching an email.
+- **Most emails are not verified.** Nothing sends verification mail yet, so anyone can sign up with a
+  password and an address they do not own, and `X-Email-Verified` is `false`. It is `true` only once the user
+  has signed in with Google and Google vouched for that address. Never link accounts, invite or grant access
+  by matching an email unless `X-Email-Verified` is `true` on that user's request. Events do not say whether
+  an email is verified.
 - A user reaches you only if their access token's `aud` names your product. The user adds it themselves, so
   this is **not an approval**: any signed-in user can open any product.
 - A token lasts 15 minutes and is not checked against the session. After sign-out, requests can keep
@@ -111,7 +119,8 @@ user's. Do not log them.
 
 ### What your client app does
 
-1. Sign the user up or in at `/auth` (see the [README](../README.md#identity)).
+1. Sign the user up or in at `/auth`, with a password (see the [README](../README.md#identity)) or with
+   [Google](../README.md#google-login).
 2. Once per user and product: `POST /auth/open-product` with `{ "product": "<name>" }`.
 3. `GET /auth/token` with the session cookie, after step 2, to get an access token.
 4. Send `Authorization: Bearer <token>` on every request to your prefix. On a 401, get a new token and retry
@@ -206,7 +215,7 @@ Each record's key is the `userId`, and its value is the event as JSON:
 | `eventId`    | Unique per event, and the same if it is published again.                                 |
 | `type`       | `user.created` or `user.updated`.                                                        |
 | `userId`     | The same value as `X-User-Id`.                                                           |
-| `email`      | Lower-cased, unique among users, **not verified**.                                       |
+| `email`      | Lower-cased, unique among users, **may not be verified**.                                |
 | `username`   | The user's display name. Not unique. **Any string**: empty, very long, markup, newlines. |
 | `occurredAt` | When the change happened: ISO 8601, UTC, always six decimal places.                      |
 

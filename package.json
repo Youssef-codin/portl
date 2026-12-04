@@ -8,6 +8,7 @@
     "scripts": {
         "identity:migrate": "bun packages/identity/src/migrate.ts",
         "identity:dev": "bun --watch packages/identity/src/server.ts",
+        "identity:keys": "bun packages/identity/src/keys-cli.ts",
         "gateway:dev": "bun --watch packages/gateway/src/server.ts",
         "stub:dev": "bun --watch packages/stub-product/src/server.ts",
         "stub:build": "bun build packages/stub-product/src/handler.ts --target=node --outfile=dist/stub/index.mjs",

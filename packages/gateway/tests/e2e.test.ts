@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import type { Echo } from '@portl/stub-product';
+import { type FakeGoogle, fakeGoogle, GOOGLE } from '../../identity/tests/google.ts';
 import { BASE_URL, createHarness, type Harness, ORIGIN, PASSWORD } from '../../identity/tests/harness.ts';
 import {
     bearer,
@@ -20,9 +21,11 @@ let identityServer: ReturnType<typeof serve>;
 let product: ReturnType<typeof stubProduct>;
 let gateway: Gateway;
 let limits: Awaited<ReturnType<typeof startLimiter>>;
+let google: FakeGoogle;
 
 beforeAll(async () => {
-    identity = await createHarness({ rateLimit: true });
+    google = await fakeGoogle();
+    identity = await createHarness({ rateLimit: true, google: GOOGLE });
     identityServer = serve(identity.app.fetch);
     product = stubProduct();
     limits = await startLimiter();
@@ -41,6 +44,7 @@ afterAll(async () => {
     limits.stop();
     identityServer.stop();
     product.stop();
+    google.restore();
     await identity.close();
 });
 
@@ -63,6 +67,36 @@ async function accessToken(ip: string, headers: Record<string, string>) {
 }
 
 describe('gateway with identity', () => {
+    test('carries a web Google login through both redirects', async () => {
+        const ip = '198.51.100.40';
+        const started = await auth(
+            ip,
+            '/sign-in/social',
+            { provider: 'google', callbackURL: ORIGIN },
+            { origin: ORIGIN },
+        );
+        expect(started.status).toBe(200);
+        const url = new URL(((await started.json()) as { url: string }).url);
+        const cookies = (response: Response) =>
+            response.headers
+                .getSetCookie()
+                .map((cookie) => cookie.split(';')[0])
+                .join('; ');
+
+        const code = await google.authorize({ sub: 'g-e2e', email: 'google@gmail.example' });
+        const query = new URLSearchParams({ code, state: url.searchParams.get('state') as string });
+        const back = await auth(ip, `/callback/google?${query}`, undefined, { cookie: cookies(started) });
+        expect(back.status).toBe(302);
+        expect(back.headers.get('location')).toBe(ORIGIN);
+
+        const session = { cookie: cookies(back) };
+        await auth(ip, '/open-product', { product: 'blndr' }, { ...session, origin: ORIGIN });
+        const token = await accessToken(ip, session);
+        const response = await gateway.call('/blndr/me', { headers: bearer(token) });
+        expect(((await response.json()) as Echo).headers['x-email-verified']).toBe('true');
+        expect(logs.join('\n')).not.toContain(code);
+    });
+
     test('takes a client from sign-up to a product and back out', async () => {
         const ip = '198.51.100.1';
         const signedUp = await signUp(ip, 'client@example.com');

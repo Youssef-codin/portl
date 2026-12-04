@@ -12,9 +12,35 @@ const HOP_BY_HOP = [
     'upgrade',
 ];
 const GATEWAY_OWNED = new Set(Object.values(PRODUCT_HEADERS).map((name) => name.toLowerCase()));
+
+// Some web frameworks take the path or host from these, which would get a request past the gateway's
+// reserved-path block. `x-forwarded-*` is dropped as a whole.
+export const URL_OVERRIDES = [
+    'x-envoy-original-path',
+    'x-host',
+    'x-http-host-override',
+    'x-invoke-path',
+    'x-matched-path',
+    'x-original-host',
+    'x-original-path',
+    'x-original-uri',
+    'x-original-url',
+    'x-override-url',
+    'x-request-uri',
+    'x-rewrite-url',
+    'x-script-name',
+];
 // No longer set by the gateway, and still removed: a product that once read it would trust a client's value.
 const RETIRED = ['x-access-token'];
-const REPLACED = new Set(['host', 'content-length', 'expect', 'forwarded', 'x-real-ip', ...RETIRED]);
+const REPLACED = new Set([
+    'host',
+    'content-length',
+    'expect',
+    'forwarded',
+    'x-real-ip',
+    ...RETIRED,
+    ...URL_OVERRIDES,
+]);
 
 function copyWithout(headers: Headers, drop: (name: string) => boolean): Headers {
     const named = (headers.get('connection') ?? '').split(',').map((name) => name.trim().toLowerCase());
