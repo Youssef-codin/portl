@@ -47,8 +47,9 @@ Know before real users arrive:
       another availability domain.
 4. Give it a **reserved** public IP, so the address survives: instance → attached VNIC → IPv4 addresses →
    edit. Set it to no public IP and save, then edit again and choose a reserved one.
-5. In the public subnet's **security list**, add ingress rules for TCP **80** and TCP **443** from
-   `0.0.0.0/0`. Leave the rule for 22 until step 2 is done.
+5. In the public subnet's **security list**, add ingress rules for TCP **80**, TCP **443** and TCP **9093**
+   from `0.0.0.0/0`. 9093 is Redpanda's TLS listener, which AWS reads events from. Leave the rule for 22 until
+   step 2 is done.
 
 **Oracle may reclaim an idle Always Free instance:** over 7 days, CPU, network and memory all under 20%
 (95th percentile for CPU). This stack at low traffic is likely to qualify. Upgrading the account to Pay As
@@ -57,7 +58,8 @@ budget alert if you do.
 
 ## 2. Tailscale: admin access
 
-SSH must be reachable only over your tailnet; the only public ports are Caddy's 80 and 443.
+SSH must be reachable only over your tailnet; the only public ports are Caddy's 80 and 443 and Redpanda's
+TLS listener on 9093.
 
 1. Install Tailscale on your laptop and sign in.
 2. On the server (`ssh ubuntu@<public IP>`):
@@ -80,8 +82,9 @@ the tailnet, add the port 22 rule back in Oracle's console for as long as it tak
 
 ## 3. DNS
 
-Add an **A record** for `api.example.com` pointing at the reserved IP. Do it before starting Caddy, which
-needs it to get a certificate.
+Add **A records** for `api.example.com` and `kafka.example.com` pointing at the reserved IP. Do it before
+starting Caddy, which needs the first to get a certificate. AWS connects to Redpanda by the second, and its
+certificate is made for that name.
 
 **Do not add an AAAA record.** The Compose network has no IPv6, so as far as we know Caddy would see every
 IPv6 client as one Docker address, and they would all share one rate limit. Not tested. Set up IPv6 in
@@ -238,6 +241,7 @@ no `postgres` and no `stub`.
 ```sh
 docker compose build
 docker compose run --rm identity bun src/migrate.ts   # creates the tables; safe to repeat
+docker compose run --rm redpanda-tls > redpanda-ca.crt   # Redpanda's CA and certificate; safe to repeat
 docker compose run --rm redpanda-setup                # broker users, topic and ACLs; safe to repeat
 docker compose up -d
 docker compose ps
@@ -270,7 +274,10 @@ Then check by hand:
 - [ ] Both gateways serve: `docker compose logs gateway-1 gateway-2` shows requests in each.
 - [ ] No secrets in logs, so this prints `0`:
       `docker compose logs | grep -cE 'eyJ|AKIA|postgres(ql)?://'`
-- [ ] From outside, only 80 and 443 answer: `nmap -Pn -p 22,80,443,3000,3001,6379,9092,9644,19092 <public IP>`.
+- [ ] From outside, only 80, 443 and 9093 answer: `nmap -Pn -p 22,80,443,3000,3001,6379,9092,9093,9644,19092 <public IP>`.
+- [ ] 9093 refuses plaintext and trusts only Redpanda's CA: `openssl s_client -connect kafka.example.com:9093
+      -CAfile redpanda-ca.crt -verify_return_error </dev/null` ends with `Verify return code: 0 (ok)`, and without
+      `-CAfile` it does not.
 - [ ] After `sudo reboot`, everything comes back.
 
 Then update [product-contract.md](product-contract.md): check its statements about Lambda (permissions,
@@ -305,12 +312,20 @@ Then, for each product:
    account** also needs the `add-permission` commands in the contract, run by its owner.
 3. Set `<NAME>_URL`, then `docker compose up -d gateway-1` and `gateway-2`.
 
-**Events need a public TLS listener first.** AWS reads Redpanda from outside the server for each product's
-event source mapping, but this Compose file only has the internal listener. Redpanda needs a Kafka listener
-on a public port with TLS and SASL, a certificate for its hostname, and that port open in the Oracle security
-list. That is not built yet; until it is, leave `REDPANDA_<NAME>_PASSWORD` empty. Then set it, run
-`docker compose run --rm redpanda-setup`, and give the team the password and the listener's address for
-their mapping.
+**For a product that reads events:** set `REDPANDA_<NAME>_PASSWORD`, run
+`docker compose run --rm redpanda-setup`, and give the team the password, `kafka.example.com:9093` and
+`redpanda-ca.crt` for their event source mapping. The CA certificate is public; its key stays in the
+`redpanda_tls` volume.
+
+**The certificate lasts 825 days**, and `redpanda-tls` prints its end date. To renew:
+
+```sh
+docker compose run --rm --entrypoint rm redpanda-tls /etc/redpanda/tls/server.crt
+docker compose run --rm redpanda-tls > redpanda-ca.crt   # a new certificate from the same CA
+docker compose restart redpanda
+```
+ Products keep
+trusting it, since the CA is unchanged.
 
 ## 10. Optional: web apps and Google login
 

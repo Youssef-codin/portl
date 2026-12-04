@@ -99,22 +99,39 @@ services:
             - --smp=1
             - --memory=1G
             - --overprovisioned
-            # The external listener is for tests on the host. Only compose.override.yaml publishes it.
+            # The public listener is for AWS's event source mappings, and takes only TLS (infra/redpanda/tls.sh).
             - --set
-            - 'redpanda.kafka_api=[{"name":"internal","address":"0.0.0.0","port":9092,"authentication_method":"sasl"},{"name":"external","address":"0.0.0.0","port":19092,"authentication_method":"sasl"}]'
+            - 'redpanda.kafka_api=[{"name":"internal","address":"0.0.0.0","port":9092,"authentication_method":"sasl"},{"name":"public","address":"0.0.0.0","port":9093,"authentication_method":"sasl"}]'
             - --set
-            - 'redpanda.advertised_kafka_api=[{"name":"internal","address":"redpanda","port":9092},{"name":"external","address":"localhost","port":19092}]'
+            - 'redpanda.advertised_kafka_api=[{"name":"internal","address":"redpanda","port":9092},{"name":"public","address":"${KAFKA_PUBLIC_HOST:-localhost}","port":9093}]'
+            - --set
+            - 'redpanda.kafka_api_tls=[{"name":"public","enabled":true,"cert_file":"/etc/redpanda/tls/server.crt","key_file":"/etc/redpanda/tls/server.key","require_client_auth":false}]'
         environment:
             # Creates the superuser on first start only.
             RP_BOOTSTRAP_USER: admin:${REDPANDA_ADMIN_PASSWORD:-}
+        ports:
+            - "9093:9093"
         volumes:
             - ./infra/redpanda/bootstrap.yaml:/etc/redpanda/.bootstrap.yaml:ro
             - redpanda_data:/var/lib/redpanda/data
+            - redpanda_tls:/etc/redpanda/tls:ro
         healthcheck:
             test: ["CMD", "curl", "-fs", "http://localhost:9644/v1/status/ready"]
             interval: 2s
             timeout: 3s
             retries: 60
+
+    # Once, before Redpanda first starts: docker compose run --rm redpanda-tls
+    redpanda-tls:
+        image: docker.redpanda.com/redpandadata/redpanda:v26.1.21
+        profiles: [setup]
+        user: root
+        entrypoint: ["bash", "/tls.sh"]
+        environment:
+            KAFKA_PUBLIC_HOST: ${KAFKA_PUBLIC_HOST:-}
+        volumes:
+            - ./infra/redpanda/tls.sh:/tls.sh:ro
+            - redpanda_tls:/etc/redpanda/tls
 
     # docker compose run --rm redpanda-setup
     redpanda-setup:
@@ -157,4 +174,5 @@ services:
 volumes:
     caddy_data:
     redpanda_data:
+    redpanda_tls:
     caddy_config:

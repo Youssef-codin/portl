@@ -14,9 +14,18 @@ const env = (name: string) => services[name]?.environment ?? {};
 const from = (variable: string) => `\${${variable}:-}`;
 
 describe('compose.yaml', () => {
-    test('publishes only Caddy', () => {
+    test("publishes only Caddy, and Redpanda's TLS listener for AWS", () => {
         const published = Object.keys(services).filter((name) => services[name]?.ports);
-        expect(published).toEqual(['caddy']);
+        expect(published).toEqual(['caddy', 'redpanda']);
+        expect(services.redpanda?.ports).toEqual(['9093:9093']);
+    });
+
+    test('takes only TLS on the public Kafka listener', () => {
+        const command = (services.redpanda as Service & { command: string[] }).command.join('\n');
+        expect(command).toContain(
+            '"name":"public","address":"0.0.0.0","port":9093,"authentication_method":"sasl"',
+        );
+        expect(command).toContain('redpanda.kafka_api_tls=[{"name":"public","enabled":true');
     });
 
     test('gives AWS keys to the gateways only', () => {
