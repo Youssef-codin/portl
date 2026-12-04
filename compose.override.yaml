@@ -50,7 +50,16 @@ services:
     redpanda:
         environment:
             RP_BOOTSTRAP_USER: admin:local-admin
-        ports:
+        # No TLS locally: an external listener for tests on the host instead of the public one.
+        command:
+            - --smp=1
+            - --memory=1G
+            - --overprovisioned
+            - --set
+            - 'redpanda.kafka_api=[{"name":"internal","address":"0.0.0.0","port":9092,"authentication_method":"sasl"},{"name":"external","address":"0.0.0.0","port":19092,"authentication_method":"sasl"}]'
+            - --set
+            - 'redpanda.advertised_kafka_api=[{"name":"internal","address":"redpanda","port":9092},{"name":"external","address":"localhost","port":19092}]'
+        ports: !override
             - "127.0.0.1:19092:19092"
 
     redpanda-setup:
