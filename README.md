@@ -3,6 +3,7 @@
 One login shared by topr and Blndr, and one front door for every request.
 The design is in [docs/system-guide.html](docs/system-guide.html).
 Teams building a product start at [docs/product-contract.md](docs/product-contract.md).
+Setting up a server is in [docs/deploy.md](docs/deploy.md).
 
 ## Develop
 
@@ -35,7 +36,9 @@ curl -k https://localhost/.well-known/jwks.json   # Caddy's certificate for loca
 ```
 
 `compose.override.yaml` points this local stack at the local Postgres and stub, whatever `.env` says. On a
-server, leave it out: `docker compose -f compose.yaml up -d --build`.
+server, leave it out: `docker compose -f compose.yaml up -d --build` (all the steps are in
+[docs/deploy.md](docs/deploy.md)). `infra/smoke.sh https://localhost` checks a running stack; locally, prefix
+it with `CURL_INSECURE=1`.
 
 ## Gateway
 
