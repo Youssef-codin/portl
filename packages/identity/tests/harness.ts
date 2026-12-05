@@ -17,7 +17,7 @@ export const cookieOf = (response: Response) =>
         .map((cookie) => cookie.split(';')[0])
         .join('; ');
 
-export async function createHarness(overrides: Partial<Config> = {}) {
+export async function createHarness(overrides: Partial<Config> = {}, onUserChange?: () => void) {
     const database = `portl_test_${crypto.randomUUID().replaceAll('-', '')}`;
     const admin = createPool(ADMIN_URL);
     await admin.query(`create database ${database}`);
@@ -41,9 +41,9 @@ export async function createHarness(overrides: Partial<Config> = {}) {
         await admin.end();
     }
 
-    const auth = createAuth(config, pool);
+    const auth = createAuth(config, pool, onUserChange);
     try {
-        await migrate(auth);
+        await migrate(auth, pool);
     } catch (error) {
         await close();
         throw error;
@@ -69,7 +69,7 @@ export async function createHarness(overrides: Partial<Config> = {}) {
         return { token, userId: user.id, headers: { cookie: cookieOf(response), origin: ORIGIN } };
     }
 
-    return { app, pool, call, startSession, close };
+    return { app, auth, pool, call, startSession, close };
 }
 
 export type Harness = Awaited<ReturnType<typeof createHarness>>;

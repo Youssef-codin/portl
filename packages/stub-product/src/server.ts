@@ -1,3 +1,4 @@
+import { consumeUserEvents } from './events.ts';
 import { createLocalStub } from './local.ts';
 
 function required(name: string): string {
@@ -19,3 +20,22 @@ const server = Bun.serve({
 });
 
 console.log(`[stub] listening on port ${server.port}`);
+
+const brokers = process.env.KAFKA_BROKERS?.split(',').filter(Boolean) ?? [];
+if (brokers.length > 0) {
+    const username = required('KAFKA_USERNAME');
+    // What an event source mapping does for the deployed stub. Never log the email or name.
+    const consumer = await consumeUserEvents(
+        { brokers, username, password: required('KAFKA_PASSWORD'), groupId: username },
+        // Never the email or name.
+        (event) => console.log(`[stub] ${event.type} ${event.eventId} for ${event.userId}`),
+    );
+    console.log(`[stub] reading user events as ${username}, as an event source mapping would`);
+    // Leaving the group on the way out: otherwise the next instance waits for this one's session to expire
+    // before it gets any partitions.
+    process.once('SIGTERM', async () => {
+        await consumer.close();
+        server.stop();
+        process.exit(0);
+    });
+}

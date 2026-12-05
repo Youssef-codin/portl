@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
+import type { UserEvent } from '@portl/auth-contract';
 import { AwsV4Signer } from 'aws4fetch';
-import type { Echo } from '../src/handler.ts';
+import { createEventsHandler, type KafkaRecord, type SelfManagedKafkaEvent } from '../src/events.ts';
+import { type Echo, handler } from '../src/handler.ts';
 import { createLocalStub } from '../src/local.ts';
 
 const credentials = { region: 'eu-central-1', accessKeyId: 'AKIDTEST', secretAccessKey: 'secret' };
@@ -84,5 +86,71 @@ describe('local function URL', () => {
         expect(await status(withToken(null), temporary)).toBe(403);
         // Long-term credentials take no token at all.
         expect(await status(original)).toBe(403);
+    });
+});
+
+const userEvent = (eventId: string, userId = 'usr_1'): UserEvent => ({
+    eventId,
+    type: 'user.created',
+    userId,
+    email: 'sara@example.com',
+    username: 'sara',
+    occurredAt: '2026-11-28T20:31:00.000000Z',
+});
+
+const record = (event: UserEvent, partition: number, offset: number): KafkaRecord => ({
+    topic: 'identity.user-events',
+    partition,
+    offset,
+    timestamp: 1764361860000,
+    timestampType: 'CREATE_TIME',
+    key: Buffer.from(event.userId).toString('base64'),
+    value: Buffer.from(JSON.stringify(event)).toString('base64'),
+    headers: [],
+});
+
+const batch = (records: KafkaRecord[]): SelfManagedKafkaEvent => {
+    const grouped: Record<string, KafkaRecord[]> = {};
+    for (const r of records) {
+        const key = `${r.topic}-${r.partition}`;
+        grouped[key] = [...(grouped[key] ?? []), r];
+    }
+    return { eventSource: 'SelfManagedKafka', bootstrapServers: 'redpanda.test:9093', records: grouped };
+};
+
+describe('events from an event source mapping', () => {
+    test('decodes every record, each partition in order', async () => {
+        const seen: string[] = [];
+        const handle = createEventsHandler((event) => {
+            seen.push(event.eventId);
+        });
+        await handle(
+            batch([
+                record(userEvent('evt_a1', 'usr_a'), 0, 4),
+                record(userEvent('evt_b1', 'usr_b'), 1, 9),
+                record(userEvent('evt_a2', 'usr_a'), 0, 5),
+            ]),
+        );
+        expect(seen).toEqual(['evt_a1', 'evt_a2', 'evt_b1']);
+    });
+
+    test('skips an event it has handled, also when AWS retries a batch', async () => {
+        const seen: string[] = [];
+        let failOn: string | undefined = 'evt_2';
+        const handle = createEventsHandler((event) => {
+            if (event.eventId === failOn) throw new Error('not now');
+            seen.push(event.eventId);
+        });
+        const retried = batch([record(userEvent('evt_1'), 0, 0), record(userEvent('evt_2'), 0, 1)]);
+
+        await expect(handle(retried)).rejects.toThrow('not now');
+        failOn = undefined;
+        await handle(retried);
+        await handle(batch([record(userEvent('evt_2'), 0, 1)]));
+        expect(seen).toEqual(['evt_1', 'evt_2']);
+    });
+
+    test('the stub Lambda takes a batch as well as a function URL request', async () => {
+        expect(await handler(batch([record(userEvent('evt_stub'), 0, 0)]))).toBeUndefined();
     });
 });

@@ -9,17 +9,18 @@ The design is in [docs/system-guide.html](docs/system-guide.html).
 bun install
 cp .env.example .env
 # set BETTER_AUTH_SECRET in .env
-docker compose up -d --wait redis postgres
-bun run identity:migrate
+docker compose up -d --wait redis postgres redpanda
+docker compose run --rm redpanda-setup   # broker users, topic and ACLs; safe to repeat
+bun run identity:migrate   # again after pulling: it is safe to repeat
 bun run identity:dev   # :3001
 bun run stub:dev       # :3002, in another terminal
 bun run gateway:dev    # :3000, in another terminal
 bun lint && bun typecheck && bun run test
 ```
 
-Local Postgres listens on port 5433 and Redis on 6379. The tests create and drop their own databases, and
-write short-lived Redis keys under `portl:test:`; set `TEST_DATABASE_URL` or `TEST_REDIS_URL` to use other
-servers.
+Local Postgres listens on port 5433, Redis on 6379 and Redpanda on 19092. The tests create and drop their
+own databases and `portl.test.*` topics, and write short-lived Redis keys under `portl:test:`; set
+`TEST_DATABASE_URL`, `TEST_REDIS_URL` or `TEST_KAFKA_BROKERS` to use other servers.
 
 ## The whole stack in Compose
 
@@ -89,3 +90,44 @@ requests that are not correctly signed, as AWS would. `bun run stub:build` write
 
 Only web apps are supported. The session is the `httpOnly` cookie set at sign-up or sign-in. The `token`
 in those responses is not accepted on its own.
+
+## Events
+
+Database triggers write a `user.created` or `user.updated` row to `outbox` in the same transaction as the
+change to the user. `user.updated` means the email or name changed; `username` in the event is the name.
+
+A relay inside identity publishes each event to the Redpanda topic `identity.user-events`, keyed by user
+id, with `UserEvent` from `auth-contract` as JSON:
+
+```json
+{
+    "eventId": "evt_3f0c9a1e5b7d4c2a8e6f1d0b9a8c7e6f",
+    "type": "user.created",
+    "userId": "usr_8f3k2",
+    "email": "sara@example.com",
+    "username": "sara",
+    "occurredAt": "2026-11-28T20:31:00.000000Z"
+}
+```
+
+- An event is sent once Redpanda acknowledges it. Until then it is retried after 5 s, doubling to at most
+  15 minutes. A user's later events wait for it, so one user's events stay in order.
+- Delivery is at least once: a product must skip an `eventId` it has handled.
+- Sent rows are deleted after 7 days, as long as the topic keeps them, so either can be used to replay.
+
+Products are Lambdas, so they don't connect to Redpanda themselves. Each has an event source mapping for
+self-managed Kafka: AWS reads the topic as the product's own consumer group, named after it, with its own
+broker user that may read the topic and nothing else, and invokes the Lambda with batches. Only `identity`
+may write to the topic. `createEventsHandler` in `stub-product` handles those batches; locally, where there
+is no AWS, `consumeUserEvents` reads the topic and calls it the same way.
+To add a product: `REDPANDA_<NAME>_PASSWORD` in `.env`, its name in `infra/redpanda/setup.sh`, then run
+`redpanda-setup` again.
+
+What has not been published yet:
+
+```sql
+select "eventId", type, "userId", attempts, "nextAttemptAt", "lastError" from outbox where "sentAt" is null;
+```
+
+The relay looks for events when identity creates or updates a user, when a retry is due, and otherwise
+every 15 minutes, which is how long a change made directly in the database can wait.

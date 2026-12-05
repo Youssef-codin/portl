@@ -44,6 +44,8 @@ jobs:
             - uses: oven-sh/setup-bun@v2
               with:
                   bun-version: latest
+            # Not a service container: those cannot be given a command or a config file.
+            - run: docker compose up -d --wait redpanda && docker compose run --rm redpanda-setup
             - run: bun install --frozen-lockfile
             - run: bun lint
             - run: bun typecheck

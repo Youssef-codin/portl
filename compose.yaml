@@ -62,6 +62,62 @@ services:
             BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-}
             BETTER_AUTH_URL: ${BETTER_AUTH_URL:-}
             TRUSTED_ORIGINS: ${TRUSTED_ORIGINS:-}
+            # Not a dependency: sign-up works with the broker down, and the relay catches up.
+            KAFKA_BROKERS: redpanda:9092
+            KAFKA_USERNAME: identity
+            KAFKA_PASSWORD: ${REDPANDA_IDENTITY_PASSWORD:-}
+
+    redpanda:
+        image: docker.redpanda.com/redpandadata/redpanda:v26.1.21
+        restart: unless-stopped
+        # The image's config is in developer mode, which skips fsync. It is turned off before the first
+        # start, which is when developer mode would also write its own defaults.
+        entrypoint:
+            - bash
+            - -c
+            - rpk redpanda config set redpanda.developer_mode false && exec rpk redpanda start "$$@"
+            - --
+        # Spec: one core shared, 1 GB.
+        command:
+            - --smp=1
+            - --memory=1G
+            - --overprovisioned
+            # The external listener is for tests on the host. Only compose.override.yaml publishes it.
+            - --set
+            - 'redpanda.kafka_api=[{"name":"internal","address":"0.0.0.0","port":9092,"authentication_method":"sasl"},{"name":"external","address":"0.0.0.0","port":19092,"authentication_method":"sasl"}]'
+            - --set
+            - 'redpanda.advertised_kafka_api=[{"name":"internal","address":"redpanda","port":9092},{"name":"external","address":"localhost","port":19092}]'
+        environment:
+            # Creates the superuser on first start only.
+            RP_BOOTSTRAP_USER: admin:${REDPANDA_ADMIN_PASSWORD:-}
+        volumes:
+            - ./infra/redpanda/bootstrap.yaml:/etc/redpanda/.bootstrap.yaml:ro
+            - redpanda_data:/var/lib/redpanda/data
+        healthcheck:
+            test: ["CMD", "curl", "-fs", "http://localhost:9644/v1/status/ready"]
+            interval: 2s
+            timeout: 3s
+            retries: 60
+
+    # docker compose run --rm redpanda-setup
+    redpanda-setup:
+        image: docker.redpanda.com/redpandadata/redpanda:v26.1.21
+        profiles: [setup]
+        depends_on:
+            redpanda:
+                condition: service_healthy
+        entrypoint: ["bash", "/setup.sh"]
+        environment:
+            RPK_BROKERS: redpanda:9092
+            RPK_ADMIN_HOSTS: redpanda:9644
+            RPK_USER: admin
+            RPK_PASS: ${REDPANDA_ADMIN_PASSWORD:-}
+            RPK_SASL_MECHANISM: SCRAM-SHA-256
+            REDPANDA_IDENTITY_PASSWORD: ${REDPANDA_IDENTITY_PASSWORD:-}
+            REDPANDA_TOPR_PASSWORD: ${REDPANDA_TOPR_PASSWORD:-}
+            REDPANDA_BLNDR_PASSWORD: ${REDPANDA_BLNDR_PASSWORD:-}
+        volumes:
+            - ./infra/redpanda/setup.sh:/setup.sh:ro
 
     redis:
         image: redis:8-alpine
@@ -69,3 +125,4 @@ services:
 
 volumes:
     caddy_data:
+    redpanda_data:
