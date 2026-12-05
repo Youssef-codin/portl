@@ -1,6 +1,6 @@
 # portl
 
-One login shared by NexusPay and Blndr, and one front door for every request.
+One login shared by topr and Blndr, and one front door for every request.
 The design is in [docs/system-guide.html](docs/system-guide.html).
 
 ## Develop
@@ -24,19 +24,19 @@ Local Postgres listens on port 5433. The tests create and drop their own databas
 
 The one front door. Clients talk to it only.
 
-| Path                     | Needs                                 | Goes to                        |
-| ------------------------ | ------------------------------------- | ------------------------------ |
-| `/auth/*`                | whatever identity asks for            | identity, path unchanged       |
-| `/.well-known/jwks.json` | nothing                               | identity                       |
-| `/pay/*`                 | access token with `nexuspay` in `aud` | `NEXUSPAY_URL`, prefix removed |
-| `/blndr/*`               | access token with `blndr` in `aud`    | `BLNDR_URL`, prefix removed    |
+| Path                     | Needs                              | Goes to                     |
+| ------------------------ | ---------------------------------- | --------------------------- |
+| `/auth/*`                | whatever identity asks for         | identity, path unchanged    |
+| `/.well-known/jwks.json` | nothing                            | identity                    |
+| `/pay/*`                 | access token with `topr` in `aud`  | `TOPR_URL`, prefix removed  |
+| `/blndr/*`               | access token with `blndr` in `aud` | `BLNDR_URL`, prefix removed |
 
 A bad or missing token is 401, a token for another product 403. Every response carries `X-Request-Id`,
 which is also in the gateway's log line.
 
-A product receives `X-User-Id`, `X-Email-Verified`, `X-Request-Id` and `X-Access-Token` (the access token,
-without `Bearer`), set by the gateway, and never `Authorization` or cookies from the client. `Set-Cookie`
-from a product is dropped. Requests to products are SigV4-signed for a Lambda function URL with `AWS_IAM` auth.
+A product receives `X-User-Id`, `X-Email-Verified` and `X-Request-Id`, set by the gateway, and never the
+access token or cookies. `Set-Cookie` from a product is dropped. Requests to products are SigV4-signed for
+a Lambda function URL with `AWS_IAM` auth.
 
 To add a product: its name in `PRODUCTS` (auth-contract), its prefix in `gateway/src/routes.ts`, and
 `<NAME>_URL` in the environment.
@@ -60,5 +60,5 @@ requests that are not correctly signed, as AWS would. `bun run stub:build` write
 | `POST /auth/revoke-session`, `revoke-other-sessions`, `revoke-sessions` | ends others                                   |
 | `GET /.well-known/jwks.json`                                            | the public signing keys                       |
 
-Web clients use the session cookie. Mobile clients send the `token` from sign-up or sign-in as
-`Authorization: Bearer <token>`.
+Only web apps are supported. The session is the `httpOnly` cookie set at sign-up or sign-in. The `token`
+in those responses is not accepted on its own.

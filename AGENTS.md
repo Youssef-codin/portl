@@ -1,6 +1,6 @@
 # portl
 
-API gateway and shared identity for NexusPay and Blndr. Bun monorepo:
+API gateway and shared identity for topr and Blndr. Bun monorepo:
 
 - `packages/gateway`: Hono. Token checks, rate limits, header rewriting, SigV4 signing.
 - `packages/identity`: Hono + Better Auth on Postgres (Neon), plus the outbox relay.

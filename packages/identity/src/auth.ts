@@ -6,7 +6,7 @@ import {
 } from '@portl/auth-contract';
 import { betterAuth, generateId } from 'better-auth';
 import { getMigrations } from 'better-auth/db/migration';
-import { bearer, jwt } from 'better-auth/plugins';
+import { jwt } from 'better-auth/plugins';
 import type { Pool } from 'pg';
 import type { Config } from './config.ts';
 import { logLibraryMessage } from './log.ts';
@@ -46,8 +46,6 @@ export function createAuth(config: Config, pool: Pool) {
         },
         plugins: [
             productAccess(),
-            // Mobile keeps the session token in Keychain/Keystore and sends it as a bearer token.
-            bearer(),
             jwt({
                 jwks: { keyPairConfig: { alg: ACCESS_TOKEN_ALGORITHM, crv: 'Ed25519' } },
                 // Tokens come from /token only, not as a side effect of /get-session.

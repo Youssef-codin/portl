@@ -4,7 +4,7 @@ import { loadConfig } from '../src/config.ts';
 const env = {
     IDENTITY_URL: 'http://localhost:3001',
     BETTER_AUTH_URL: 'https://api.example.com/auth',
-    NEXUSPAY_URL: 'https://abc.lambda-url.eu-central-1.on.aws/',
+    TOPR_URL: 'https://abc.lambda-url.eu-central-1.on.aws/',
     BLNDR_URL: 'https://def.lambda-url.eu-central-1.on.aws',
     AWS_REGION: 'eu-central-1',
     AWS_ACCESS_KEY_ID: 'id',
@@ -15,7 +15,7 @@ describe('config', () => {
     test('reads the environment', () => {
         const config = loadConfig(env);
         expect(config.upstreams).toEqual({
-            nexuspay: 'https://abc.lambda-url.eu-central-1.on.aws',
+            topr: 'https://abc.lambda-url.eu-central-1.on.aws',
             blndr: 'https://def.lambda-url.eu-central-1.on.aws',
         });
         expect(config.issuer).toBe('https://api.example.com/auth');

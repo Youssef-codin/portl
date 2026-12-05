@@ -50,7 +50,7 @@ describe('token checks', () => {
     });
 
     test('answers 403 for the wrong product', async () => {
-        expect(await statusFor(key.token({ aud: ['nexuspay'] }))).toBe(403);
+        expect(await statusFor(key.token({ aud: ['topr'] }))).toBe(403);
         expect(await statusFor(key.token({ aud: [] }))).toBe(403);
         expect(await statusFor(key.token({ aud: undefined }))).toBe(403);
         expect(await statusFor(key.token({ aud: 'blndr-admin' }))).toBe(403);
@@ -67,7 +67,7 @@ describe('token checks', () => {
 
     test('answers 401 for an expired token, even for the wrong product', async () => {
         expect(await statusFor(key.token({}, { expiresAt: '-1s' }))).toBe(401);
-        expect(await statusFor(key.token({ aud: ['nexuspay'] }, { expiresAt: '-1s' }))).toBe(401);
+        expect(await statusFor(key.token({ aud: ['topr'] }, { expiresAt: '-1s' }))).toBe(401);
     });
 
     test('answers 401 for a token identity would not issue', async () => {

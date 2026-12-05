@@ -1,5 +1,5 @@
 /** Adding a product here gives it an audience value (spec: "Adding a product"). */
-export const PRODUCTS = ['nexuspay', 'blndr'] as const;
+export const PRODUCTS = ['topr', 'blndr'] as const;
 export type Product = (typeof PRODUCTS)[number];
 
 export const ACCESS_TOKEN_TTL_SECONDS = 15 * 60;

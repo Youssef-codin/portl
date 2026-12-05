@@ -10,7 +10,7 @@ export interface AwsCredentials {
 
 // The rest go unsigned (AWS allows it), so a client header that is re-spaced or re-encoded on the way
 // cannot break the signature.
-const SIGNED_IF_PRESENT = ['content-type', 'x-user-id', 'x-email-verified', 'x-request-id', 'x-access-token'];
+const SIGNED_IF_PRESENT = ['content-type', 'x-user-id', 'x-email-verified', 'x-request-id'];
 
 const encode = (value: string) =>
     encodeURIComponent(value).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);

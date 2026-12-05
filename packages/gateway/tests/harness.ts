@@ -44,7 +44,7 @@ export async function createSigningKey(kid: string) {
     ) {
         const jwt = new SignJWT({
             sub: 'usr_test',
-            aud: ['nexuspay', 'blndr'],
+            aud: ['topr', 'blndr'],
             email_verified: false,
             ...claims,
         })
@@ -136,4 +136,4 @@ export type Gateway = ReturnType<typeof startGateway>;
 
 export const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 
-export const products = (url: string): Record<Product, string> => ({ nexuspay: url, blndr: url });
+export const products = (url: string): Record<Product, string> => ({ topr: url, blndr: url });

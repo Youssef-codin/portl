@@ -100,6 +100,25 @@ describe('sessions', () => {
     });
 });
 
+// A response body may hold the raw session token, which page scripts can read. Only the signed cookie counts.
+describe('a raw session token', () => {
+    test('is not accepted as a bearer token or as a cookie', async () => {
+        const session = await identity.startSession('sign-up', 'raw@example.com');
+        const name = session.headers.cookie.split('=')[0];
+        expect(await tokenStatus(session.headers)).toBe(200);
+        expect(await tokenStatus({ authorization: `Bearer ${session.token}` })).toBe(401);
+        expect(await tokenStatus({ cookie: `${name}=${session.token}` })).toBe(401);
+    });
+
+    test('is not handed out in a set-auth-token header', async () => {
+        await identity.startSession('sign-up', 'header@example.com');
+        const response = await identity.call('/auth/sign-in/email', {
+            body: { email: 'header@example.com', password: PASSWORD },
+        });
+        expect(response.headers.has('set-auth-token')).toBe(false);
+    });
+});
+
 describe('web cookie', () => {
     async function signUp(email: string) {
         const response = await identity.call('/auth/sign-up/email', {

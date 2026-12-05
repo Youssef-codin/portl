@@ -68,17 +68,17 @@ describe('audience', () => {
         expect((await openProduct(session.headers, 'blndr')).status).toBe(200);
         expect((await accessToken(session.headers)).payload.aud).toEqual(['blndr']);
 
-        await openProduct(session.headers, 'nexuspay');
+        await openProduct(session.headers, 'topr');
         const again = await openProduct(session.headers, 'blndr');
-        expect(await again.json()).toEqual({ products: ['nexuspay', 'blndr'] });
-        expect((await accessToken(session.headers)).payload.aud).toEqual(['nexuspay', 'blndr']);
+        expect(await again.json()).toEqual({ products: ['topr', 'blndr'] });
+        expect((await accessToken(session.headers)).payload.aud).toEqual(['topr', 'blndr']);
     });
 
     test('belongs to the user, not to one session', async () => {
         const phone = await identity.startSession('sign-up', 'shared@example.com');
-        await openProduct(phone.headers, 'nexuspay');
+        await openProduct(phone.headers, 'topr');
         const laptop = await identity.startSession('sign-in', 'shared@example.com');
-        expect((await accessToken(laptop.headers)).payload.aud).toEqual(['nexuspay']);
+        expect((await accessToken(laptop.headers)).payload.aud).toEqual(['topr']);
 
         const stranger = await identity.startSession('sign-up', 'stranger@example.com');
         expect((await accessToken(stranger.headers)).payload.aud).toEqual([]);

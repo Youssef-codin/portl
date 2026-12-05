@@ -30,7 +30,7 @@ beforeAll(async () => {
     identity = fakeIdentity([key.jwk]);
     pay = stubProduct();
     blndr = stubProduct();
-    gateway = startGateway({ identityUrl: identity.url, upstreams: { nexuspay: pay.url, blndr: blndr.url } });
+    gateway = startGateway({ identityUrl: identity.url, upstreams: { topr: pay.url, blndr: blndr.url } });
 });
 afterAll(() => {
     gateway.stop();
@@ -82,7 +82,7 @@ describe('routing', () => {
     });
 
     test('checks the audience of the product a dot-segment path ends up at', async () => {
-        const payOnly = bearer(await key.token({ aud: ['nexuspay'] }));
+        const payOnly = bearer(await key.token({ aud: ['topr'] }));
         const before = blndr.hits;
         for (const path of ['/pay/../blndr/orders', '/pay/%2e%2e/blndr/orders']) {
             expect(await gateway.raw(path, payOnly)).toStartWith('HTTP/1.1 403');
@@ -119,13 +119,12 @@ describe('what a product receives', () => {
         expect(headers['x-request-id']).toMatch(/^[0-9a-f-]{36}$/);
     });
 
-    test('gets the access token in X-Access-Token, without the Bearer scheme', async () => {
+    test('gets no X-Access-Token, not even one the client sends', async () => {
         const { headers } = await echo('/blndr/orders', {
             headers: { 'X-Access-Token': 'chosen-by-client', X_Access_Token: 'chosen-by-client' },
         });
-        expect(headers['x-access-token']).toBe(token);
-        expect(Object.values(headers)).not.toContain('chosen-by-client');
-        expect(logs.join('\n')).not.toContain(token);
+        expect(headers).not.toHaveProperty('x-access-token');
+        expect(headers).not.toHaveProperty('x_access_token');
     });
 
     test('ignores identity headers sent by the client', async () => {
@@ -157,7 +156,7 @@ describe('what a product receives', () => {
         expect(headers['x-user-id']).toBe('usr_test');
     });
 
-    test('carries no Authorization, cookie or forwarding headers', async () => {
+    test('carries no token, cookie or forwarding headers', async () => {
         const { headers } = await echo('/blndr/orders', {
             headers: {
                 cookie: 'better-auth.session_token=secret',
@@ -171,6 +170,7 @@ describe('what a product receives', () => {
         for (const name of ['authorization', 'cookie', 'x-forwarded-for', 'forwarded', 'x-real-ip']) {
             expect(headers).not.toHaveProperty(name);
         }
+        expect(JSON.stringify(headers)).not.toContain(token);
         expect(JSON.stringify(headers)).not.toContain('from-the-client');
         expect(headers['x-custom']).toBe('kept');
     });
@@ -223,7 +223,7 @@ describe('signature', () => {
             expect(authorization).toContain(`Credential=${AWS.accessKeyId}/`);
             expect(authorization).toContain(`/${AWS.region}/lambda/aws4_request`);
             expect(authorization).toContain(
-                'SignedHeaders=content-type;host;x-access-token;x-amz-content-sha256;x-amz-date;' +
+                'SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date;' +
                     'x-email-verified;x-request-id;x-user-id,',
             );
         } finally {
