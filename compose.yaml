@@ -1,7 +1,39 @@
+# On the server: docker compose -f compose.yaml up -d --build
+# Each service is given only the variables it needs: identity no AWS keys, a gateway no database or secret.
+
+x-gateway: &gateway
+    build:
+        context: .
+        dockerfile: infra/Dockerfile
+        args:
+            PACKAGE: gateway
+    restart: unless-stopped
+    # So that SIGTERM stops the process instead of being ignored by PID 1.
+    init: true
+    # Not redis: a gateway serves without it.
+    depends_on:
+        - identity
+    environment:
+        GATEWAY_PORT: "3000"
+        IDENTITY_URL: http://identity:3001
+        REDIS_URL: redis://redis:6379
+        # Caddy is the only way in (no published port), so its X-Forwarded-For is the client's address.
+        TRUST_PROXY: "true"
+        BETTER_AUTH_URL: ${BETTER_AUTH_URL:-}
+        TOPR_URL: ${TOPR_URL:-}
+        BLNDR_URL: ${BLNDR_URL:-}
+        AWS_REGION: ${AWS_REGION:-}
+        AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+        AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+        AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
+
 services:
     caddy:
         image: caddy:2-alpine
         restart: unless-stopped
+        depends_on:
+            - gateway-1
+            - gateway-2
         ports:
             - "80:80"
             - "443:443"
@@ -10,6 +42,26 @@ services:
         volumes:
             - ./infra/Caddyfile:/etc/caddy/Caddyfile:ro
             - caddy_data:/data
+
+    gateway-1: *gateway
+    gateway-2: *gateway
+
+    identity:
+        build:
+            context: .
+            dockerfile: infra/Dockerfile
+            args:
+                PACKAGE: identity
+        restart: unless-stopped
+        init: true
+        # Spec: password hashing must not starve the gateways.
+        cpus: 1
+        environment:
+            IDENTITY_PORT: "3001"
+            DATABASE_URL: ${DATABASE_URL:-}
+            BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-}
+            BETTER_AUTH_URL: ${BETTER_AUTH_URL:-}
+            TRUSTED_ORIGINS: ${TRUSTED_ORIGINS:-}
 
     redis:
         image: redis:8-alpine

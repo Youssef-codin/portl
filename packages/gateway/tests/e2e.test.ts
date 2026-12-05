@@ -1,7 +1,16 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import type { Echo } from '@portl/stub-product';
 import { BASE_URL, createHarness, type Harness, ORIGIN, PASSWORD } from '../../identity/tests/harness.ts';
-import { bearer, captureLogs, type Gateway, products, serve, startGateway, stubProduct } from './harness.ts';
+import {
+    bearer,
+    captureLogs,
+    type Gateway,
+    products,
+    serve,
+    startGateway,
+    startLimiter,
+    stubProduct,
+} from './harness.ts';
 
 // The real identity service (and its Postgres) behind the gateway, with the stub as the product.
 const logs = captureLogs();
@@ -10,20 +19,26 @@ let identity: Harness;
 let identityServer: ReturnType<typeof serve>;
 let product: ReturnType<typeof stubProduct>;
 let gateway: Gateway;
+let limits: Awaited<ReturnType<typeof startLimiter>>;
 
 beforeAll(async () => {
     identity = await createHarness({ rateLimit: true });
     identityServer = serve(identity.app.fetch);
     product = stubProduct();
-    gateway = startGateway({
-        identityUrl: identityServer.url,
-        upstreams: products(product.url),
-        issuer: BASE_URL,
-        trustProxy: true,
-    });
+    limits = await startLimiter();
+    gateway = startGateway(
+        {
+            identityUrl: identityServer.url,
+            upstreams: products(product.url),
+            issuer: BASE_URL,
+            trustProxy: true,
+        },
+        { limiter: limits.limiter },
+    );
 });
 afterAll(async () => {
     gateway.stop();
+    limits.stop();
     identityServer.stop();
     product.stop();
     await identity.close();
@@ -107,5 +122,34 @@ describe('gateway with identity', () => {
         expect(statuses).toEqual([401, 401, 401, 429]);
 
         expect((await signIn('198.51.100.4')).status).toBe(401);
+    });
+
+    test("adds its own limit of 10 a minute in front of identity's", async () => {
+        const ip = '198.51.100.5';
+        for (let i = 0; i < 10; i++) expect((await auth(ip, '/token')).status).toBe(401);
+        const limited = await auth(ip, '/token');
+        expect(limited.status).toBe(429);
+        // Better Auth sends X-Retry-After, so this one came from the gateway.
+        expect(Number(limited.headers.get('retry-after'))).toBeGreaterThan(0);
+        expect((await auth(ip, '/get-session')).status).toBe(200);
+    });
+
+    // The gateway counts exact paths only. That is safe while identity serves no other spelling.
+    test('has no other spelling of a limited path that identity would serve', async () => {
+        const variants = [
+            '/token/',
+            '//token',
+            '/Token',
+            '/tok%65n',
+            '/sign-in//email',
+            '/sign-in/email/',
+            '/sign%2Din/email',
+            '/Sign-up/email',
+        ];
+        for (const [i, path] of variants.entries()) {
+            const body = path.includes('sign') ? { email: 'x@example.com', password: PASSWORD } : undefined;
+            const response = await auth(`198.51.101.${i}`, path, body);
+            expect([path, response.status]).toEqual([path, 404]);
+        }
     });
 });
