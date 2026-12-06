@@ -10,13 +10,11 @@ export type Env = {
 };
 
 function clientAddress(c: Context<Env>, trustProxy: boolean): string | undefined {
-    if (trustProxy) {
-        // Only the last entry was written by our own proxy.
-        const forwarded = c.req.header('x-forwarded-for')?.split(',').at(-1)?.trim();
-        if (forwarded && isIP(forwarded)) return forwarded;
-    }
-    // IPv4 clients of a dual-stack socket look like IPv6, where identity limits by /64.
-    return c.env.requestIP?.(c.req.raw)?.address.replace(/^::ffff:/, '');
+    // Only the last entry was written by our own proxy.
+    const forwarded = trustProxy ? c.req.header('x-forwarded-for')?.split(',').at(-1)?.trim() : undefined;
+    const address = forwarded && isIP(forwarded) ? forwarded : c.env.requestIP?.(c.req.raw)?.address;
+    // IPv4 clients of a dual-stack socket look like IPv6, which is limited by /64.
+    return address?.replace(/^::ffff:/, '');
 }
 
 /** Sets the request id, client address and parsed URL, and writes the request's log line. */

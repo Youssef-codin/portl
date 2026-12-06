@@ -31,4 +31,64 @@ describe('loadConfig', () => {
     ])('refuses the issuer %s', (url) => {
         expect(() => loadConfig({ ...env, BETTER_AUTH_URL: url })).toThrow('/auth');
     });
+
+    test('publishes no events without a broker', () => {
+        expect(loadConfig(env).relay).toBeUndefined();
+    });
+
+    test('reads the broker login', () => {
+        const config = loadConfig({
+            ...env,
+            KAFKA_BROKERS: 'redpanda:9092, other:9092',
+            KAFKA_USERNAME: 'identity',
+            KAFKA_PASSWORD: 'secret',
+        });
+        expect(config.relay).toEqual({
+            brokers: ['redpanda:9092', 'other:9092'],
+            username: 'identity',
+            password: 'secret',
+        });
+    });
+
+    test.each(['KAFKA_USERNAME', 'KAFKA_PASSWORD'])('requires %s with a broker', (name) => {
+        const kafka = { KAFKA_BROKERS: 'redpanda:9092', KAFKA_USERNAME: 'identity', KAFKA_PASSWORD: 'x' };
+        expect(() => loadConfig({ ...env, ...kafka, [name]: '' })).toThrow(name);
+    });
+});
+
+describe('Google login and rotated secrets', () => {
+    test('are off unless set', () => {
+        const config = loadConfig({ ...env, GOOGLE_CLIENT_ID: '', BETTER_AUTH_SECRETS: '' });
+        expect(config.google).toBeUndefined();
+        expect(config.secrets).toBeUndefined();
+    });
+
+    test('are read, the current secret first', () => {
+        const [old, next] = ['a'.repeat(32), 'b'.repeat(32)];
+        const config = loadConfig({
+            ...env,
+            GOOGLE_CLIENT_ID: 'web, ios',
+            GOOGLE_CLIENT_SECRET: 'secret',
+            BETTER_AUTH_SECRETS: `2:${next},1:${old}`,
+        });
+        expect(config.google).toEqual({ clientIds: ['web', 'ios'], clientSecret: 'secret' });
+        expect(config.secrets).toEqual([
+            { version: 2, value: next },
+            { version: 1, value: old },
+        ]);
+    });
+
+    test.each(['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'])('need both, missing %s', (name) => {
+        const both = { ...env, GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 'secret' };
+        expect(() => loadConfig({ ...both, [name]: '' })).toThrow(name);
+    });
+
+    test.each(['short:x', '1:too-short', 'x'.repeat(40), `1:${'a'.repeat(32)},1:${'b'.repeat(32)}`])(
+        'refuse a malformed BETTER_AUTH_SECRETS without quoting it',
+        (value) => {
+            const load = () => loadConfig({ ...env, BETTER_AUTH_SECRETS: value });
+            expect(load).toThrow('BETTER_AUTH_SECRETS');
+            expect(load).not.toThrow(value);
+        },
+    );
 });

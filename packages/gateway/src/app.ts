@@ -4,8 +4,9 @@ import type { Config } from './config.ts';
 import { type Env, requestContext } from './context.ts';
 import { createIdentityHandler } from './handlers/identity.ts';
 import { createProductHandler } from './handlers/product.ts';
+import type { RateLimiter } from './limits.ts';
 import { describeError } from './log.ts';
-import { isIdentityPath, matchRoute } from './routes.ts';
+import { HEALTH_PATH, isIdentityPath, matchRoute } from './routes.ts';
 import type { KeyCacheTiming } from './tokens.ts';
 
 /** The request limit of a Lambda function URL. */
@@ -16,11 +17,15 @@ export interface AppOptions {
     keys?: KeyCacheTiming;
 }
 
-export function createApp(config: Config, options: AppOptions = {}): Hono<Env> {
+export function createApp(config: Config, limiter: RateLimiter, options: AppOptions = {}): Hono<Env> {
     const { upstreamTimeoutMs = 30_000 } = options;
-    const forwardToIdentity = createIdentityHandler(config, upstreamTimeoutMs);
-    const forwardToProduct = createProductHandler(config, upstreamTimeoutMs, options.keys);
+    const forwardToIdentity = createIdentityHandler(config, limiter, upstreamTimeoutMs);
+    const forwardToProduct = createProductHandler(config, limiter, upstreamTimeoutMs, options.keys);
     const app = new Hono<Env>();
+
+    // Ahead of the logging middleware, so health checks leave no lines. It does not depend on Redis:
+    // a gateway without it still serves.
+    app.get(HEALTH_PATH, (c) => c.text('ok'));
 
     app.use(requestContext(config.trustProxy));
     app.use(

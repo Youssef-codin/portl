@@ -1,7 +1,17 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import type { Echo } from '@portl/stub-product';
+import { type FakeGoogle, fakeGoogle, GOOGLE } from '../../identity/tests/google.ts';
 import { BASE_URL, createHarness, type Harness, ORIGIN, PASSWORD } from '../../identity/tests/harness.ts';
-import { bearer, captureLogs, type Gateway, products, serve, startGateway, stubProduct } from './harness.ts';
+import {
+    bearer,
+    captureLogs,
+    type Gateway,
+    products,
+    serve,
+    startGateway,
+    startLimiter,
+    stubProduct,
+} from './harness.ts';
 
 // The real identity service (and its Postgres) behind the gateway, with the stub as the product.
 const logs = captureLogs();
@@ -10,22 +20,31 @@ let identity: Harness;
 let identityServer: ReturnType<typeof serve>;
 let product: ReturnType<typeof stubProduct>;
 let gateway: Gateway;
+let limits: Awaited<ReturnType<typeof startLimiter>>;
+let google: FakeGoogle;
 
 beforeAll(async () => {
-    identity = await createHarness({ rateLimit: true });
+    google = await fakeGoogle();
+    identity = await createHarness({ rateLimit: true, google: GOOGLE });
     identityServer = serve(identity.app.fetch);
     product = stubProduct();
-    gateway = startGateway({
-        identityUrl: identityServer.url,
-        upstreams: products(product.url),
-        issuer: BASE_URL,
-        trustProxy: true,
-    });
+    limits = await startLimiter();
+    gateway = startGateway(
+        {
+            identityUrl: identityServer.url,
+            upstreams: products(product.url),
+            issuer: BASE_URL,
+            trustProxy: true,
+        },
+        { limiter: limits.limiter },
+    );
 });
 afterAll(async () => {
     gateway.stop();
+    limits.stop();
     identityServer.stop();
     product.stop();
+    google.restore();
     await identity.close();
 });
 
@@ -48,6 +67,36 @@ async function accessToken(ip: string, headers: Record<string, string>) {
 }
 
 describe('gateway with identity', () => {
+    test('carries a web Google login through both redirects', async () => {
+        const ip = '198.51.100.40';
+        const started = await auth(
+            ip,
+            '/sign-in/social',
+            { provider: 'google', callbackURL: ORIGIN },
+            { origin: ORIGIN },
+        );
+        expect(started.status).toBe(200);
+        const url = new URL(((await started.json()) as { url: string }).url);
+        const cookies = (response: Response) =>
+            response.headers
+                .getSetCookie()
+                .map((cookie) => cookie.split(';')[0])
+                .join('; ');
+
+        const code = await google.authorize({ sub: 'g-e2e', email: 'google@gmail.example' });
+        const query = new URLSearchParams({ code, state: url.searchParams.get('state') as string });
+        const back = await auth(ip, `/callback/google?${query}`, undefined, { cookie: cookies(started) });
+        expect(back.status).toBe(302);
+        expect(back.headers.get('location')).toBe(ORIGIN);
+
+        const session = { cookie: cookies(back) };
+        await auth(ip, '/open-product', { product: 'blndr' }, { ...session, origin: ORIGIN });
+        const token = await accessToken(ip, session);
+        const response = await gateway.call('/blndr/me', { headers: bearer(token) });
+        expect(((await response.json()) as Echo).headers['x-email-verified']).toBe('true');
+        expect(logs.join('\n')).not.toContain(code);
+    });
+
     test('takes a client from sign-up to a product and back out', async () => {
         const ip = '198.51.100.1';
         const signedUp = await signUp(ip, 'client@example.com');
@@ -107,5 +156,34 @@ describe('gateway with identity', () => {
         expect(statuses).toEqual([401, 401, 401, 429]);
 
         expect((await signIn('198.51.100.4')).status).toBe(401);
+    });
+
+    test("adds its own limit of 10 a minute in front of identity's", async () => {
+        const ip = '198.51.100.5';
+        for (let i = 0; i < 10; i++) expect((await auth(ip, '/token')).status).toBe(401);
+        const limited = await auth(ip, '/token');
+        expect(limited.status).toBe(429);
+        // Better Auth sends X-Retry-After, so this one came from the gateway.
+        expect(Number(limited.headers.get('retry-after'))).toBeGreaterThan(0);
+        expect((await auth(ip, '/get-session')).status).toBe(200);
+    });
+
+    // The gateway counts exact paths only. That is safe while identity serves no other spelling.
+    test('has no other spelling of a limited path that identity would serve', async () => {
+        const variants = [
+            '/token/',
+            '//token',
+            '/Token',
+            '/tok%65n',
+            '/sign-in//email',
+            '/sign-in/email/',
+            '/sign%2Din/email',
+            '/Sign-up/email',
+        ];
+        for (const [i, path] of variants.entries()) {
+            const body = path.includes('sign') ? { email: 'x@example.com', password: PASSWORD } : undefined;
+            const response = await auth(`198.51.101.${i}`, path, body);
+            expect([path, response.status]).toEqual([path, 404]);
+        }
     });
 });

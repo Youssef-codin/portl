@@ -7,3 +7,13 @@ dist/
 !.env.example
 
 .claude/
+
+# Terraform: providers, built zips and per-person settings. .terraform.lock.hcl is committed.
+.terraform/
+infra/cloud/*/.build/
+# Saved plans hold the secrets they set.
+infra/cloud/*/plan
+*.tfvars
+infra/cloud/backend.hcl
+*.tfstate
+*.tfstate.*

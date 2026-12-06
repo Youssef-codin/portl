@@ -1,11 +1,82 @@
 # Local development only. Production uses Neon and publishes no Redis port.
+# Values are fixed here so that real ones in .env are not used by a local stack.
+
+x-local-aws: &local-aws
+    AWS_REGION: us-east-1
+    AWS_ACCESS_KEY_ID: local
+    AWS_SECRET_ACCESS_KEY: local-only-not-a-real-key
+    AWS_SESSION_TOKEN: ""
+
+x-local-redpanda: &local-redpanda
+    RPK_PASS: local-admin
+    REDPANDA_IDENTITY_PASSWORD: local-identity
+    REDPANDA_STUB_PASSWORD: local-stub
+
+x-local-gateway: &local-gateway
+    environment:
+        <<: *local-aws
+        BETTER_AUTH_URL: https://${API_DOMAIN:-localhost}/auth
+        TOPR_URL: http://stub:3002
+        BLNDR_URL: http://stub:3002
+
 services:
+    gateway-1: *local-gateway
+    gateway-2: *local-gateway
+
+    identity:
+        depends_on:
+            postgres:
+                condition: service_healthy
+        environment:
+            DATABASE_URL: postgres://portl:portl@postgres:5432/portl
+            BETTER_AUTH_URL: https://${API_DOMAIN:-localhost}/auth
+            KAFKA_PASSWORD: local-identity
+
+    stub:
+        build:
+            context: .
+            dockerfile: infra/Dockerfile
+            args:
+                PACKAGE: stub-product
+        init: true
+        environment:
+            <<: *local-aws
+            STUB_HOST: 0.0.0.0
+            STUB_PORT: "3002"
+            KAFKA_BROKERS: redpanda:9092
+            KAFKA_USERNAME: stub
+            KAFKA_PASSWORD: local-stub
+
+    redpanda:
+        environment:
+            RP_BOOTSTRAP_USER: admin:local-admin
+        # No TLS locally: an external listener for tests on the host instead of the public one.
+        command:
+            - --smp=1
+            - --memory=1G
+            - --overprovisioned
+            - --set
+            - 'redpanda.kafka_api=[{"name":"internal","address":"0.0.0.0","port":9092,"authentication_method":"sasl"},{"name":"external","address":"0.0.0.0","port":19092,"authentication_method":"sasl"}]'
+            - --set
+            - 'redpanda.advertised_kafka_api=[{"name":"internal","address":"redpanda","port":9092},{"name":"external","address":"localhost","port":19092}]'
+        ports: !override
+            - "127.0.0.1:19092:19092"
+
+    redpanda-setup:
+        environment: *local-redpanda
+
     redis:
         ports:
             - "127.0.0.1:6379:6379"
 
     postgres:
         image: postgres:17-alpine
+        healthcheck:
+            # Over TCP: while a new volume is set up, a temporary server already answers on the socket.
+            test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "portl", "-d", "portl"]
+            interval: 2s
+            timeout: 3s
+            retries: 30
         environment:
             POSTGRES_USER: portl
             POSTGRES_PASSWORD: portl

@@ -1,7 +1,48 @@
+# On the server (docs/deploy.md): docker compose -f compose.yaml up -d --build
+# Each service is given only the variables it needs: identity no AWS keys, a gateway no database or secret.
+
+# Docker keeps container logs for good unless told otherwise.
+x-logging: &logging
+    driver: json-file
+    options:
+        max-size: 10m
+        max-file: "5"
+
+x-gateway: &gateway
+    build:
+        context: .
+        dockerfile: infra/Dockerfile
+        args:
+            PACKAGE: gateway
+    restart: unless-stopped
+    logging: *logging
+    # So that SIGTERM stops the process instead of being ignored by PID 1.
+    init: true
+    # Not redis: a gateway serves without it.
+    depends_on:
+        - identity
+    environment:
+        GATEWAY_PORT: "3000"
+        IDENTITY_URL: http://identity:3001
+        REDIS_URL: redis://redis:6379
+        # Caddy is the only way in (no published port), so its X-Forwarded-For is the client's address.
+        TRUST_PROXY: "true"
+        BETTER_AUTH_URL: ${BETTER_AUTH_URL:-}
+        TOPR_URL: ${TOPR_URL:-}
+        BLNDR_URL: ${BLNDR_URL:-}
+        AWS_REGION: ${AWS_REGION:-}
+        AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+        AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+        AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
+
 services:
     caddy:
         image: caddy:2-alpine
         restart: unless-stopped
+        logging: *logging
+        depends_on:
+            - gateway-1
+            - gateway-2
         ports:
             - "80:80"
             - "443:443"
@@ -10,10 +51,129 @@ services:
         volumes:
             - ./infra/Caddyfile:/etc/caddy/Caddyfile:ro
             - caddy_data:/data
+            - caddy_config:/config
+
+    gateway-1: *gateway
+    gateway-2: *gateway
+
+    identity:
+        build:
+            context: .
+            dockerfile: infra/Dockerfile
+            args:
+                PACKAGE: identity
+        restart: unless-stopped
+        logging: *logging
+        init: true
+        # Spec: password hashing must not starve the gateways.
+        cpus: 1
+        environment:
+            IDENTITY_PORT: "3001"
+            DATABASE_URL: ${DATABASE_URL:-}
+            BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-}
+            BETTER_AUTH_URL: ${BETTER_AUTH_URL:-}
+            TRUSTED_ORIGINS: ${TRUSTED_ORIGINS:-}
+            # Only after the secret has been rotated (docs/key-rotation.md).
+            BETTER_AUTH_SECRETS: ${BETTER_AUTH_SECRETS:-}
+            # Google login is on when both are set.
+            GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+            GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+            # Not a dependency: sign-up works with the broker down, and the relay catches up.
+            KAFKA_BROKERS: redpanda:9092
+            KAFKA_USERNAME: identity
+            KAFKA_PASSWORD: ${REDPANDA_IDENTITY_PASSWORD:-}
+
+    redpanda:
+        image: docker.redpanda.com/redpandadata/redpanda:v26.1.21
+        restart: unless-stopped
+        logging: *logging
+        # The image's config is in developer mode, which skips fsync. It is turned off before the first
+        # start, which is when developer mode would also write its own defaults.
+        entrypoint:
+            - bash
+            - -c
+            - rpk redpanda config set redpanda.developer_mode false && exec rpk redpanda start "$$@"
+            - --
+        # Spec: one core shared, 1 GB.
+        command:
+            - --smp=1
+            - --memory=1G
+            - --overprovisioned
+            # The public listener is for AWS's event source mappings, and takes only TLS (infra/redpanda/tls.sh).
+            - --set
+            - 'redpanda.kafka_api=[{"name":"internal","address":"0.0.0.0","port":9092,"authentication_method":"sasl"},{"name":"public","address":"0.0.0.0","port":9093,"authentication_method":"sasl"}]'
+            - --set
+            - 'redpanda.advertised_kafka_api=[{"name":"internal","address":"redpanda","port":9092},{"name":"public","address":"${KAFKA_PUBLIC_HOST:-localhost}","port":9093}]'
+            - --set
+            - 'redpanda.kafka_api_tls=[{"name":"public","enabled":true,"cert_file":"/etc/redpanda/tls/server.crt","key_file":"/etc/redpanda/tls/server.key","require_client_auth":false}]'
+        environment:
+            # Creates the superuser on first start only.
+            RP_BOOTSTRAP_USER: admin:${REDPANDA_ADMIN_PASSWORD:-}
+        ports:
+            - "9093:9093"
+        volumes:
+            - ./infra/redpanda/bootstrap.yaml:/etc/redpanda/.bootstrap.yaml:ro
+            - redpanda_data:/var/lib/redpanda/data
+            - redpanda_tls:/etc/redpanda/tls:ro
+        healthcheck:
+            test: ["CMD", "curl", "-fs", "http://localhost:9644/v1/status/ready"]
+            interval: 2s
+            timeout: 3s
+            retries: 60
+
+    # Once, before Redpanda first starts: docker compose run --rm redpanda-tls
+    redpanda-tls:
+        image: docker.redpanda.com/redpandadata/redpanda:v26.1.21
+        profiles: [setup]
+        user: root
+        entrypoint: ["bash", "/tls.sh"]
+        environment:
+            KAFKA_PUBLIC_HOST: ${KAFKA_PUBLIC_HOST:-}
+        volumes:
+            - ./infra/redpanda/tls.sh:/tls.sh:ro
+            - redpanda_tls:/etc/redpanda/tls
+
+    # docker compose run --rm redpanda-setup
+    redpanda-setup:
+        image: docker.redpanda.com/redpandadata/redpanda:v26.1.21
+        profiles: [setup]
+        depends_on:
+            redpanda:
+                condition: service_healthy
+        entrypoint: ["bash", "/setup.sh"]
+        environment:
+            RPK_BROKERS: redpanda:9092
+            RPK_ADMIN_HOSTS: redpanda:9644
+            RPK_USER: admin
+            RPK_PASS: ${REDPANDA_ADMIN_PASSWORD:-}
+            RPK_SASL_MECHANISM: SCRAM-SHA-256
+            REDPANDA_IDENTITY_PASSWORD: ${REDPANDA_IDENTITY_PASSWORD:-}
+            REDPANDA_TOPR_PASSWORD: ${REDPANDA_TOPR_PASSWORD:-}
+            REDPANDA_BLNDR_PASSWORD: ${REDPANDA_BLNDR_PASSWORD:-}
+            REDPANDA_STUB_PASSWORD: ${REDPANDA_STUB_PASSWORD:-}
+        volumes:
+            - ./infra/redpanda/setup.sh:/setup.sh:ro
 
     redis:
         image: redis:8-alpine
         restart: unless-stopped
+        logging: *logging
+        # Only one-minute counters: nothing to save to disk, and a bound so they cannot fill the server.
+        command:
+            [
+                "redis-server",
+                "--save",
+                "",
+                "--appendonly",
+                "no",
+                "--maxmemory",
+                "256mb",
+                "--maxmemory-policy",
+                "volatile-ttl",
+            ]
 
 volumes:
     caddy_data:
+    redpanda_data:
+    redpanda_tls:
+    caddy_config:

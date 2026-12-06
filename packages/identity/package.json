@@ -7,13 +7,16 @@
         "typecheck": "tsc --noEmit"
     },
     "dependencies": {
+        "@platformatic/kafka": "^2.20.0",
         "@portl/auth-contract": "workspace:*",
         "better-auth": "^1.7.29",
         "hono": "^4.13.23",
+        "kysely": "0.29.9",
         "pg": "^8.23.1",
         "zod": "^4.5.0"
     },
     "devDependencies": {
+        "@portl/stub-product": "workspace:*",
         "@types/pg": "^8.23.1",
         "jose": "^6.2.18"
     }

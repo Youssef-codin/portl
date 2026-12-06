@@ -1,0 +1,23 @@
+variable "aws_region" {
+  description = "The Lambdas' region. The gateway signs for this one only, and Neon goes in the matching aws- region."
+  type        = string
+}
+
+variable "compartment_id" {
+  description = "The Oracle tenancy's OCID."
+  type        = string
+}
+
+variable "ssh_public_key" {
+  type = string
+}
+
+variable "budget_email" {
+  type = string
+}
+
+variable "product_function_arns" {
+  description = "Each product's function ARN, as its team gives it (docs/deploy.md, step 8). The stub is always included."
+  type        = list(string)
+  default     = []
+}

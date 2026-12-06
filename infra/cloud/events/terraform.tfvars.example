@@ -1,0 +1,5 @@
+# Copy to terraform.tfvars, which git ignores. The password is not kept here: pass it as
+# TF_VAR_redpanda_stub_password (docs/deploy.md, step 6).
+aws_region        = "eu-central-1"
+kafka_public_host = "kafka.example.com"
+redpanda_ca_file  = "../../../redpanda-ca.crt"

@@ -5,13 +5,19 @@ import { createLocalStub, type StubCredentials } from '@portl/stub-product';
 import { exportJWK, generateKeyPair, type JWK, SignJWT } from 'jose';
 import { type AppOptions, createApp } from '../src/app.ts';
 import type { Config } from '../src/config.ts';
+import { createRateLimiter, createRedis, type RateLimiter } from '../src/limits.ts';
 
 export const ISSUER = 'http://localhost:3000/auth';
+// Deliberately not REDIS_URL: Bun loads .env, which may point somewhere else.
+export const TEST_REDIS_URL = process.env.TEST_REDIS_URL ?? 'redis://localhost:6379';
 export const AWS: StubCredentials = {
     region: 'eu-central-1',
     accessKeyId: 'AKIDLOCALTEST',
     secretAccessKey: 'local-test-secret-key',
 };
+
+/** For tests that are not about rate limits. */
+const unlimited: RateLimiter = { consume: async () => undefined };
 
 export function serve(fetch: (request: Request) => Response | Promise<Response>) {
     const server = Bun.serve({ port: 0, hostname: '127.0.0.1', development: false, fetch });
@@ -93,18 +99,19 @@ export function stubProduct(credentials: StubCredentials = AWS) {
 
 export function startGateway(
     { identityUrl, upstreams, ...rest }: Pick<Config, 'identityUrl' | 'upstreams'> & Partial<Config>,
-    options?: AppOptions,
+    { limiter = unlimited, ...options }: AppOptions & { limiter?: RateLimiter } = {},
 ) {
     const config: Config = {
         port: 0,
         issuer: ISSUER,
         identityUrl,
         upstreams,
+        redisUrl: TEST_REDIS_URL,
         aws: AWS,
         trustProxy: false,
         ...rest,
     };
-    const app = createApp(config, options);
+    const app = createApp(config, limiter, options);
     const server = Bun.serve({ port: 0, hostname: '127.0.0.1', development: false, fetch: app.fetch });
     const url = `http://127.0.0.1:${server.port}`;
 
@@ -137,3 +144,20 @@ export type Gateway = ReturnType<typeof startGateway>;
 export const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 
 export const products = (url: string): Record<Product, string> => ({ topr: url, blndr: url });
+
+/** A limiter on the test Redis, with counters of its own. */
+export async function startLimiter(url = TEST_REDIS_URL, prefix = `portl:test:${crypto.randomUUID()}`) {
+    const redis = createRedis(url);
+    await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => {
+            redis.disconnect();
+            // Not the URL, which may hold a password.
+            reject(new Error(`no Redis at ${new URL(url).host}`));
+        }, 3000);
+        redis.once('ready', () => {
+            clearTimeout(timer);
+            resolve();
+        });
+    });
+    return { limiter: createRateLimiter(redis, prefix), prefix, stop: () => redis.disconnect() };
+}
