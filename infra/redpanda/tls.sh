@@ -22,13 +22,14 @@ if [ ! -f server.crt ]; then
     openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 825 \
         -extfile server.ext -out server.crt 2>/dev/null
     rm server.csr server.ext
-    # The broker runs as uid 101 and needs only the server's key.
-    chown 101:101 server.key server.crt ca.crt
-    chmod 600 server.key
 fi
+# The broker runs as uid 101 and needs only the server's key. Outside the guard, so a rerun repairs an
+# interrupted one.
+chown 101:101 server.key server.crt ca.crt
+chmod 600 server.key
 
 if ! openssl x509 -in server.crt -noout -checkhost "$HOST" | grep -q 'does match'; then
-    echo "server.crt is for another host than $HOST: remove the volume's files to make new ones" >&2
+    echo "server.crt is for another host than $HOST: remove it and run this again; keep the CA, which the products' mappings trust (docs/deploy.md)" >&2
     exit 1
 fi
 openssl x509 -in server.crt -noout -enddate >&2
