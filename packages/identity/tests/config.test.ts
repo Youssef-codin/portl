@@ -55,3 +55,40 @@ describe('loadConfig', () => {
         expect(() => loadConfig({ ...env, ...kafka, [name]: '' })).toThrow(name);
     });
 });
+
+describe('Google login and rotated secrets', () => {
+    test('are off unless set', () => {
+        const config = loadConfig({ ...env, GOOGLE_CLIENT_ID: '', BETTER_AUTH_SECRETS: '' });
+        expect(config.google).toBeUndefined();
+        expect(config.secrets).toBeUndefined();
+    });
+
+    test('are read, the current secret first', () => {
+        const [old, next] = ['a'.repeat(32), 'b'.repeat(32)];
+        const config = loadConfig({
+            ...env,
+            GOOGLE_CLIENT_ID: 'web, ios',
+            GOOGLE_CLIENT_SECRET: 'secret',
+            BETTER_AUTH_SECRETS: `2:${next},1:${old}`,
+        });
+        expect(config.google).toEqual({ clientIds: ['web', 'ios'], clientSecret: 'secret' });
+        expect(config.secrets).toEqual([
+            { version: 2, value: next },
+            { version: 1, value: old },
+        ]);
+    });
+
+    test.each(['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'])('need both, missing %s', (name) => {
+        const both = { ...env, GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 'secret' };
+        expect(() => loadConfig({ ...both, [name]: '' })).toThrow(name);
+    });
+
+    test.each(['short:x', '1:too-short', 'x'.repeat(40), `1:${'a'.repeat(32)},1:${'b'.repeat(32)}`])(
+        'refuse a malformed BETTER_AUTH_SECRETS without quoting it',
+        (value) => {
+            const load = () => loadConfig({ ...env, BETTER_AUTH_SECRETS: value });
+            expect(load).toThrow('BETTER_AUTH_SECRETS');
+            expect(load).not.toThrow(value);
+        },
+    );
+});

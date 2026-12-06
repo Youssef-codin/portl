@@ -5,6 +5,7 @@ import { createRelay, type Relay } from '../../identity/src/relay.ts';
 import { BASE_URL, createHarness, type Harness, ORIGIN, PASSWORD } from '../../identity/tests/harness.ts';
 import { createTopic, login } from '../../identity/tests/kafka.ts';
 import { MAX_BODY_BYTES } from '../src/app.ts';
+import { URL_OVERRIDES } from '../src/headers.ts';
 import { LIMITS } from '../src/limits.ts';
 import { ROUTE_PREFIXES } from '../src/routes.ts';
 import { bearer, captureLogs, type Gateway, products, serve, startGateway } from './harness.ts';
@@ -114,10 +115,30 @@ describe('the product contract', () => {
         const { headers } = received.find((request) => request.path === '/orders') ?? {};
         expect(headers?.get(PRODUCT_HEADERS.userId)).toBe(session.userId);
         expect(headers?.get(PRODUCT_HEADERS.emailVerified)).toBe('false');
+        expect(headers?.has('x-original-url')).toBe(false);
         // The two the contract warns about: the client's own, and the gateway's signature.
-        expect(headers?.get('x-original-url')).toBe('/admin');
         expect(headers?.get('x-admin')).toBe('true');
         expect(headers?.get('authorization')).toStartWith('AWS4-HMAC-SHA256 ');
+    });
+
+    test('names every URL override header, none of which reaches a product', async () => {
+        const session = await identity.startSession('sign-up', 'override@example.com');
+        await identity.call('/auth/open-product', { headers: session.headers, body: { product: 'blndr' } });
+        const response = await identity.call('/auth/token', { headers: session.headers });
+        const { token } = (await response.json()) as { token: string };
+        const sent = [...URL_OVERRIDES, 'X_Original_URL', 'X-Rewrite_Url', 'x-forwarded-prefix'];
+
+        await gateway.call('/blndr/overrides', {
+            headers: {
+                ...bearer(token),
+                ...Object.fromEntries(sent.map((name) => [name, '/admin'])),
+            },
+        });
+
+        const { headers } = received.find((request) => request.path === '/overrides') ?? {};
+        expect(headers).toBeDefined();
+        for (const name of sent) expect(headers?.has(name)).toBe(false);
+        for (const name of URL_OVERRIDES) expect(doc.toLowerCase()).toContain(`\`${name}\``);
     });
 
     test('does not pass a preflight on', async () => {

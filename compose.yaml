@@ -62,6 +62,11 @@ services:
             BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-}
             BETTER_AUTH_URL: ${BETTER_AUTH_URL:-}
             TRUSTED_ORIGINS: ${TRUSTED_ORIGINS:-}
+            # Only after the secret has been rotated (docs/key-rotation.md).
+            BETTER_AUTH_SECRETS: ${BETTER_AUTH_SECRETS:-}
+            # Google login is on when both are set.
+            GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+            GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
             # Not a dependency: sign-up works with the broker down, and the relay catches up.
             KAFKA_BROKERS: redpanda:9092
             KAFKA_USERNAME: identity

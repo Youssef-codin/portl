@@ -12,6 +12,8 @@ export function createPool(databaseUrl: string): Pool {
 
 /** Only the tables and columns identity queries itself. Better Auth reads and writes the rest. */
 export interface Database {
+    session: { expiresAt: Date };
+    jwks: { id: string; privateKey: string; createdAt: Date };
     outbox: {
         eventId: Generated<string>;
         type: UserEvent['type'];
