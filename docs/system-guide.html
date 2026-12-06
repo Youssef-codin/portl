@@ -392,6 +392,7 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
       <tr><td>NGINX / Traefik</td><td>Both fine. Caddy gives automatic HTTPS in three lines of config.</td></tr>
       <tr><td>Fastify / Express</td><td>Hono uses web-standard requests, so Better Auth and fetch-based signing plug in directly.</td></tr>
       <tr><td>Sessions only</td><td>Every request would need identity. Fine on one box, but identity becomes the bottleneck under load.</td></tr>
+      <tr><td>SST / Pulumi</td><td>Their strengths are Lambda components, stages and live Lambda development. Here there is one server, so one stage, and one stub Lambda; the rest is Oracle, Tailscale and Neon, whose Terraform providers are the originals. Terraform describes it plainly and shows the plan before changing anything.</td></tr>
       <tr><td>Tailscale for the products</td><td>Function URLs are always public, and Lambdas aren't machines on a network. A private path needs paid AWS pieces.</td></tr>
     </tbody>
   </table></div>
@@ -424,7 +425,7 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
 <section id="build">
   <h2>Build order</h2>
   <ol class="journey">
-    <li><div><strong>Skeleton</strong><br>Monorepo, CI, the VPS with Caddy and Docker Compose, Tailscale for SSH, and one stub Lambda behind an IAM-auth function URL.</div></li>
+    <li><div><strong>Skeleton</strong><br>Monorepo, CI, the VPS with Caddy and Docker Compose, Tailscale for SSH, and one stub Lambda behind an IAM-auth function URL. The cloud resources are Terraform in <code>infra/cloud/</code>.</div></li>
     <li><div><strong>Identity</strong><br>Better Auth with email and password, sessions, the JWT plugin and its public keys, a Neon database, and the shared <code>auth-contract</code> package.</div></li>
     <li><div><strong>Gateway</strong><br>Routing, token checks, header rewriting, signing to the stub Lambda, request ids.</div></li>
     <li><div><strong>Two instances + Redis</strong><br>Rate limits in Redis, Caddy balancing both gateways, first k6 baseline.</div></li>

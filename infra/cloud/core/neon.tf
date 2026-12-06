@@ -1,0 +1,15 @@
+# Identity's database. Its connection string is in this state but in no output; take it from Neon's console.
+resource "neon_project" "database" {
+  name = "portl"
+  # Close to the Lambdas, which the spec puts close to the server.
+  region_id  = "aws-${var.aws_region}"
+  pg_version = 17
+
+  autoscaling_limit_min_cu = 0.25
+  autoscaling_limit_max_cu = 0.25
+  suspend_timeout_seconds  = 300
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}

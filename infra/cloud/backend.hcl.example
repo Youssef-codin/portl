@@ -1,0 +1,4 @@
+# Copy to backend.hcl, which git ignores, and pass it to `terraform init -backend-config=../backend.hcl` in
+# core and events. The bucket is made by hand once (docs/deploy.md, step 1). The state holds secrets.
+bucket = "portl-tfstate-123456789012"
+region = "eu-central-1"

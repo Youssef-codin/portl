@@ -3,6 +3,11 @@
 From nothing to a running gateway: one Oracle server running the gateways, identity and Redpanda,
 Tailscale for admin access, a Neon database and a stub Lambda behind an IAM-authenticated function URL. The design is in [system-guide.html](system-guide.html).
 
+The cloud resources are Terraform, in [`infra/cloud/`](../infra/cloud/). `core` creates the Oracle network and
+server, its Tailscale key, the Neon project, and on AWS the stub Lambda, the gateway's IAM user and a budget
+alert. `events` adds the stub's event source mapping once the server runs. What runs on the server is Compose,
+set up by hand.
+
 **These steps have not been run against Oracle, Tailscale, Neon or AWS.** The Compose stack and
 `infra/smoke.sh` have been run locally and in CI against stand-ins. Console menus and free allowances change:
 the figures here were looked up in late November 2026, so check them again. Fix this file as you go.
@@ -12,9 +17,9 @@ the figures here were looked up in late November 2026, so check them again. Fix 
 You need:
 
 - Accounts for Oracle Cloud, Tailscale, Neon and AWS.
-- A domain you can add a DNS record to. Below it is `api.example.com`.
-- On your laptop: the repo, `bun`, `jq`, `zip`, Tailscale, and the AWS CLI signed in with rights to manage
-  IAM and Lambda.
+- A domain you can add DNS records to. Below it is `example.com`, with `api.` and `kafka.` names.
+- On your laptop: the repo after `bun install`, Terraform 1.10 or later, Tailscale, the AWS CLI signed in as
+  an admin of the account, and an SSH key pair.
 - The code merged to `main`.
 
 Decide, because it is awkward to change later:
@@ -34,55 +39,81 @@ Know before real users arrive:
   signed `httpOnly` cookie is.
 - There are no dashboards or alerts.
 
-## 1. Oracle: the server
+## 1. Accounts, credentials and Terraform's state
 
-1. Create the account. Pick the home region deliberately.
-2. **Networking → Virtual cloud networks → Start VCN Wizard → Create VCN with Internet Connectivity.**
-3. **Compute → Instances → Create instance:**
-    - Image: Canonical Ubuntu 24.04 (aarch64).
-    - Shape: `VM.Standard.A1.Flex`, **2 OCPUs, 12 GB**. That is the whole Always Free Arm allowance.
-    - Network: the VCN's public subnet, with a public IPv4 address.
-    - Add your SSH public key. Boot volume: the default (about 50 GB).
-    - "Out of host capacity" means no free Arm machine is available right now. Try again later or in
-      another availability domain.
-4. Give it a **reserved** public IP, so the address survives: instance → attached VNIC → IPv4 addresses →
-   edit. Set it to no public IP and save, then edit again and choose a reserved one.
-5. In the public subnet's **security list**, add ingress rules for TCP **80**, TCP **443** and TCP **9093**
-   from `0.0.0.0/0`. 9093 is Redpanda's TLS listener, which AWS reads events from. Leave the rule for 22 until
-   step 2 is done.
+Terraform reads each provider's credentials from your laptop. None of them goes in the repo.
+
+- **AWS:** the CLI's credentials. The region you choose is the Lambdas', and the Neon project goes in the
+  matching `aws-` region. The gateway signs for one region only.
+- **Oracle:** create the account and pick the home region deliberately; it cannot change. Under your user,
+  **API keys → Add API key**, and save the config it shows as `~/.oci/config`. Copy the tenancy OCID for below.
+- **Tailscale:** an API access token as `TAILSCALE_API_KEY`. In the tailnet's policy file, let admins own the
+  server's tag, which also turns off key expiry for it:
+
+    ```json
+    "tagOwners": { "tag:portl": ["autogroup:admin"] }
+    ```
+
+- **Neon:** an API key as `NEON_API_KEY`.
+
+Terraform's state goes in an S3 bucket you make once. **The state holds secrets**: the Neon database's
+password and the server's tailnet key. Keep the bucket private, as it is by default:
+
+```sh
+aws s3api create-bucket --bucket portl-tfstate-<account id> --region <region> \
+    --create-bucket-configuration LocationConstraint=<region>   # leave this line out for us-east-1
+aws s3api put-bucket-versioning --bucket portl-tfstate-<account id> --versioning-configuration Status=Enabled
+```
+
+Then the settings, from the examples beside them. Both files are ignored by git:
+
+```sh
+cd infra/cloud
+cp backend.hcl.example backend.hcl                         # the bucket and its region
+cp core/terraform.tfvars.example core/terraform.tfvars     # region, tenancy OCID, SSH key, budget email
+```
+
+## 2. Deploy the cloud side
+
+```sh
+bun run stub:build                                  # Terraform zips dist/stub/index.mjs
+cd infra/cloud/core
+terraform init -backend-config=../backend.hcl
+terraform plan -out=plan                            # read it first
+terraform apply plan
+```
+
+It prints `server_public_ip`, `stub_url` and `gateway_user`.
+
+- **"Out of host capacity"** means no free Arm machine is available right now. Run `plan` and `apply` again
+  later; nothing else is changed twice. The plan replaces the tailnet key if it expired meanwhile.
+- **Every plan replaces the tailnet key** once the server has used it. That is expected: the running server
+  ignores it, and a new server, after the old one was deleted in Oracle's console, gets the fresh one.
+- The server is `VM.Standard.A1.Flex` with **2 OCPUs and 12 GB**, the whole Always Free Arm allowance, on
+  Ubuntu 24.04 with a 50 GB boot volume and a reserved public IP.
+- The security list lets in only TCP 80, 443 and 9093. **There is no public SSH.** On first boot the server
+  installs Docker and joins your tailnet as `portl` ([`server-init.sh.tftpl`](../infra/cloud/core/server-init.sh.tftpl)); it
+  takes a few minutes.
+- Terraform ignores later changes to the image and the first-boot script, so an apply never replaces the
+  server. The server, its address and the database have `prevent_destroy`: a plan that would delete them fails.
 
 **Oracle may reclaim an idle Always Free instance:** over 7 days, CPU, network and memory all under 20%
 (95th percentile for CPU). This stack at low traffic is likely to qualify. Upgrading the account to Pay As
 You Go is widely reported to prevent it, with Always Free resources still free; that is your call, and set a
-budget alert if you do.
+budget alert there if you do.
 
-## 2. Tailscale: admin access
+**Watch Neon's free compute hours.** The project caps its compute at 0.25 CU and lets it sleep after 5 idle minutes.
+The plan allows 100 CU-hours a month, which at 0.25 CU is 400 hours, and a month is about 730. By arithmetic,
+not measurement: an idle stack wakes it every 15 minutes (the event relay), about 60 CU-hours a month; with
+steady traffic the gateways refetch signing keys every 10 minutes and logins add more, and a compute that
+never sleeps needs about 180. When the hours run out the database is suspended and **nobody can sign in or
+get a token**. Look at the usage page after the first week.
 
-SSH must be reachable only over your tailnet; the only public ports are Caddy's 80 and 443 and Redpanda's
-TLS listener on 9093.
-
-1. Install Tailscale on your laptop and sign in.
-2. On the server (`ssh ubuntu@<public IP>`):
-
-    ```sh
-    sudo apt update && sudo apt upgrade -y
-    curl -fsSL https://tailscale.com/install.sh | sh
-    sudo tailscale up   # open the URL it prints
-    tailscale ip -4
-    ```
-
-3. In the Tailscale admin console, **Machines** → the server → **Disable key expiry**. Otherwise the server
-   drops off the tailnet when its key expires.
-4. **In a second terminal**, check `ssh ubuntu@<tailscale IP>` works. Keep the first session open.
-5. Only then delete the security list's ingress rule for port 22.
-6. Check from outside: `ssh -o ConnectTimeout=5 ubuntu@<public IP>` must time out.
-
-This is ordinary SSH with your key, carried over Tailscale; Tailscale SSH is not needed. If you ever lose
-the tailnet, add the port 22 rule back in Oracle's console for as long as it takes.
+Check that the function URL refuses an unsigned request: `curl -i <stub_url>` must answer 403.
 
 ## 3. DNS
 
-Add **A records** for `api.example.com` and `kafka.example.com` pointing at the reserved IP. Do it before
+Add **A records** for `api.example.com` and `kafka.example.com` pointing at `server_public_ip`. Do it before
 starting Caddy, which needs the first to get a certificate. AWS connects to Redpanda by the second, and its
 certificate is made for that name.
 
@@ -90,125 +121,33 @@ certificate is made for that name.
 IPv6 client as one Docker address, and they would all share one rate limit. Not tested. Set up IPv6 in
 Docker and check the address the gateway counts before adding one.
 
-## 4. Neon: the database
+## 4. The server: the code and `.env`
 
-1. Create a project with **Postgres 17**, in the region nearest the server.
-2. From **Connect**, copy the connection string with **connection pooling off** (the host has no `-pooler`).
-   Identity keeps its own small pool.
-3. Replace everything after `?` with `sslmode=verify-full`, which checks the server's certificate:
-   `postgresql://<user>:<password>@<host>/<database>?sslmode=verify-full`
-4. Set the compute's maximum size to the smallest (0.25 CU).
-
-**Watch the free plan's compute hours.** It is 100 CU-hours a month, which at 0.25 CU is 400 hours, and a
-month is about 730. The compute sleeps after 5 idle minutes. By arithmetic, not measurement: an idle stack
-wakes it every 15 minutes (the event relay), about 60 CU-hours a month; with steady traffic the gateways
-refetch signing keys every 10 minutes and logins add more, and a compute that never sleeps needs about 180.
-When the hours run out the database is suspended and **nobody can sign in or get a token**. Look at the usage
-page after the first week, and move to a paid plan before it matters.
-
-## 5. AWS: the stub Lambda and the gateway's IAM user
-
-On your laptop, in the repo. `AWS_REGION` is the region for this and for the real products: the gateway signs for
-one region only.
+Over Tailscale:
 
 ```sh
-export AWS_REGION=eu-central-1
-ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
-```
-
-### The function
-
-```sh
-bun install && bun run stub:build
-(cd dist/stub && zip stub.zip index.mjs)
-
-aws iam create-role --role-name portl-stub-role --assume-role-policy-document \
-    '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"lambda.amazonaws.com"},"Action":"sts:AssumeRole"}]}'
-aws iam attach-role-policy --role-name portl-stub-role \
-    --policy-arn arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
-
-# A new role takes a few seconds to be usable: run this again if it says the role cannot be assumed.
-aws lambda create-function --function-name portl-stub \
-    --runtime nodejs24.x --architectures arm64 --handler index.handler \
-    --role "arn:aws:iam::$ACCOUNT:role/portl-stub-role" \
-    --zip-file fileb://dist/stub/stub.zip --timeout 10
-
-aws lambda create-function-url-config --function-name portl-stub --auth-type AWS_IAM
-```
-
-Note the `FunctionUrl` it prints. **Never use `--auth-type NONE`.** Add no resource-based permissions: the
-user below is in the same account, so its own policy is enough.
-
-### The gateway's user
-
-It may call the function URL and nothing else. IAM cannot limit by path, so **its key can call a product as
-any user**.
-
-```sh
-FUNCTION="arn:aws:lambda:$AWS_REGION:$ACCOUNT:function:portl-stub"
-cat > /tmp/portl-invoke.json <<JSON
-{
-    "Version": "2012-10-17",
-    "Statement": [
-        {
-            "Effect": "Allow",
-            "Action": "lambda:InvokeFunctionUrl",
-            "Resource": ["$FUNCTION"],
-            "Condition": { "StringEquals": { "lambda:FunctionUrlAuthType": "AWS_IAM" } }
-        },
-        {
-            "Effect": "Allow",
-            "Action": "lambda:InvokeFunction",
-            "Resource": ["$FUNCTION"],
-            "Condition": { "Bool": { "lambda:InvokedViaFunctionUrl": "true" } }
-        }
-    ]
-}
-JSON
-aws iam create-user --user-name portl-gateway
-aws iam put-user-policy --user-name portl-gateway --policy-name portl-invoke \
-    --policy-document file:///tmp/portl-invoke.json
-```
-
-Both actions are needed. The condition keys come from AWS's documentation; if step 8 gets 403 from the
-function, look here first. Create the key when you are ready to paste it into the server's `.env` (step 6),
-since the secret is shown once:
-
-```sh
-aws iam create-access-key --user-name portl-gateway   # AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY
-```
-
-Do not save the output to a file. Also create an **AWS Budgets** alert: every request that passes the gateway
-invokes a Lambda.
-
-Check that the URL refuses an unsigned request: `curl -i <FunctionUrl>` must answer 403.
-
-## 6. The server: Docker, the code and `.env`
-
-On the server, over Tailscale. Install Docker Engine from Docker's repository
-([their instructions](https://docs.docker.com/engine/install/ubuntu/)):
-
-```sh
-sudo apt update && sudo apt install -y ca-certificates curl git
-sudo install -m 0755 -d /etc/apt/keyrings
-sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
-sudo chmod a+r /etc/apt/keyrings/docker.asc
-sudo tee /etc/apt/sources.list.d/docker.sources <<SOURCES
-Types: deb
-URIs: https://download.docker.com/linux/ubuntu
-Suites: $(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}")
-Components: stable
-Architectures: $(dpkg --print-architecture)
-Signed-By: /etc/apt/keyrings/docker.asc
-SOURCES
-sudo apt update
-sudo apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-sudo usermod -aG docker "$USER"   # this is root access; then log out and in again
+ssh ubuntu@portl
+cloud-init status --wait   # done when it says "status: done"
+docker version             # log out and in again if this is refused
 ```
 
 Docker's published ports bypass the server's own firewall rules (`ufw`, and Oracle's preset `iptables`), so
 nothing needs opening there, and **Oracle's security list is what limits the public ports**. Never add a
 `ports:` entry to another service.
+
+The database's connection string is not in Terraform's outputs, so it stays out of your terminal history. From
+Neon's console, project `portl`, **Connect**, copy it with **connection pooling off** (the host has no
+`-pooler`), and replace everything after `?` with `sslmode=verify-full`, which checks the server's
+certificate.
+
+The gateway's AWS key is made by hand, so its secret never enters Terraform's state. Make it when you are ready to
+paste it, since it is shown once, and do not save the output to a file:
+
+```sh
+aws iam create-access-key --user-name portl-gateway   # on your laptop
+```
+
+On the server:
 
 ```sh
 git clone https://github.com/Youssef-codin/portl.git && cd portl
@@ -218,21 +157,23 @@ openssl rand -hex 24      # once for each REDPANDA_*_PASSWORD
 nano .env
 ```
 
-| Variable                                       | Value                                              |
-| ---------------------------------------------- | -------------------------------------------------- |
-| `API_DOMAIN`                                   | `api.example.com`                                  |
-| `BETTER_AUTH_URL`                              | `https://api.example.com/auth`, with no final `/`  |
-| `DATABASE_URL`                                 | from step 4                                        |
-| `BETTER_AUTH_SECRET`                           | the value just generated; keep a copy elsewhere    |
-| `AWS_REGION`                                   | the function's region                              |
-| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`   | `portl-gateway`'s key                              |
-| `TOPR_URL`, `BLNDR_URL`                    | both the stub's `FunctionUrl` until products exist |
-| `REDPANDA_ADMIN_PASSWORD`                      | generated; set before the broker's first start     |
-| `REDPANDA_IDENTITY_PASSWORD`                   | generated                                          |
-| `REDPANDA_TOPR_PASSWORD`, `..._BLNDR_...`  | empty until that product reads events (step 9)     |
-| `TRUSTED_ORIGINS`, `GOOGLE_*`                  | empty unless needed (step 10)                      |
+| Variable                                     | Value                                              |
+| -------------------------------------------- | -------------------------------------------------- |
+| `API_DOMAIN`                                 | `api.example.com`                                  |
+| `BETTER_AUTH_URL`                            | `https://api.example.com/auth`, with no final `/`  |
+| `KAFKA_PUBLIC_HOST`                          | `kafka.example.com`                                |
+| `DATABASE_URL`                               | from Neon, as above                                |
+| `BETTER_AUTH_SECRET`                         | the value just generated; keep a copy elsewhere    |
+| `AWS_REGION`                                 | the region you deployed to                         |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | `portl-gateway`'s key                              |
+| `TOPR_URL`, `BLNDR_URL`                      | both `stub_url` until products exist               |
+| `REDPANDA_ADMIN_PASSWORD`                    | generated; set before the broker's first start     |
+| `REDPANDA_IDENTITY_PASSWORD`                 | generated                                          |
+| `REDPANDA_STUB_PASSWORD`                     | generated; also goes to Terraform in step 6        |
+| `REDPANDA_TOPR_PASSWORD`, `..._BLNDR_...`    | empty until that product reads events (step 8)     |
+| `TRUSTED_ORIGINS`, `GOOGLE_*`                | empty unless needed (step 9)                       |
 
-## 7. Start it
+## 5. Start it
 
 The `COMPOSE_FILE=compose.yaml` line in `.env` matters: without it `compose.override.yaml` applies, which
 points the stack at a local database and stub with made-up keys. `docker compose config --services` must list
@@ -251,7 +192,26 @@ docker compose logs -f   # Ctrl+C to stop following
 The `-f compose.yaml` that [key-rotation.md](key-rotation.md) spells out does the same as that line. Expect identity to say `publishing user events to redpanda:9092`, and Caddy to
 report that it obtained a certificate. Containers restart by themselves after a reboot.
 
-## 8. Check it
+## 6. The stub's events
+
+Once the stack runs, give Terraform what only the server has, in `events`. That adds the stub's event source
+mapping, which reads `identity.user-events` as group `stub` over Redpanda's TLS listener:
+
+```sh
+# On your laptop, from the repo's root. redpanda-ca.crt is printed by redpanda-tls in step 5; it is public.
+scp ubuntu@portl:portl/redpanda-ca.crt .
+cd infra/cloud/events
+cp terraform.tfvars.example terraform.tfvars        # region, kafka.example.com, the CA's path
+read -rs TF_VAR_redpanda_stub_password && export TF_VAR_redpanda_stub_password   # paste REDPANDA_STUB_PASSWORD
+terraform init -backend-config=../backend.hcl
+terraform plan -out=plan
+terraform apply plan
+```
+
+Then, in the AWS console, the stub function's trigger should show the mapping as **Enabled** with no
+"last processing result" error. An error about SASL or the certificate points at the password or the CA.
+
+## 7. Check it
 
 From your laptop:
 
@@ -261,7 +221,7 @@ infra/smoke.sh https://api.example.com
 
 It creates a user, calls the stub through the gateway with awkward paths and queries, and checks that a
 client cannot set `X-User-Id`. The signature has only ever been checked by a local
-stand-in, so **a 403 from the signed requests** means either IAM (step 5) or how the request was signed;
+stand-in, so **a 403 from the signed requests** means either IAM (`gateway_invoke` in `infra/cloud/core/aws.tf`) or how the request was signed;
 `docker compose logs` on the server shows the status the gateway got.
 
 Then check by hand:
@@ -284,7 +244,7 @@ Then update [product-contract.md](product-contract.md): check its statements abo
 lower-case header names, `cookies`, base64 bodies) against what you saw, and remove the "nothing here has
 been run against a real Lambda function URL" note.
 
-## 9. Remove test data, then connect real products
+## 8. Remove test data, then connect real products
 
 Before real users sign up, remove the smoke test's users and their events. In Neon's SQL editor:
 
@@ -308,7 +268,8 @@ Then, for each product:
 
 1. Give its team [product-contract.md](product-contract.md) and the ARN of the gateway's user
    (`aws iam get-user --user-name portl-gateway --query User.Arn`).
-2. Add the product's function ARN to `portl-gateway`'s `portl-invoke` policy. A function in **another AWS
+2. Add the product's function ARN to `product_function_arns` in `infra/cloud/core/terraform.tfvars`, then
+   `plan` and `apply` in `core`. Do not edit `portl-invoke` in the console: the next apply would undo it. A function in **another AWS
    account** also needs the `add-permission` commands in the contract, run by its owner.
 3. Set `<NAME>_URL`, then `docker compose up -d gateway-1` and `gateway-2`.
 
@@ -327,7 +288,7 @@ docker compose restart redpanda
  Products keep
 trusting it, since the CA is unchanged.
 
-## 10. Optional: web apps and Google login
+## 9. Optional: web apps and Google login
 
 - `TRUSTED_ORIGINS`: the origins of web apps that call `/auth` with cookies.
 - Google: create an OAuth client of type "Web application" with the redirect URI
@@ -364,7 +325,7 @@ migration. Migrations only add things.
   Nothing alerts on them. Sent ones, with names and emails, are deleted after 7 days.
 - A product falling behind: `rpk group describe <product>` in the `redpanda` container (with the admin login
   as above) shows its lag.
-- Neon's compute hours (step 4), the AWS bill, and the disk (`df -h`; `docker image prune` after updates).
+- Neon's compute hours (step 2), the AWS bill, and the disk (`df -h`; `docker image prune` after updates).
 - Security updates: `sudo apt update && sudo apt upgrade`. Newer base images:
   `docker compose build --pull && docker compose pull`, then update as above.
 
