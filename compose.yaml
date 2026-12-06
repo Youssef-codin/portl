@@ -150,6 +150,7 @@ services:
             REDPANDA_IDENTITY_PASSWORD: ${REDPANDA_IDENTITY_PASSWORD:-}
             REDPANDA_TOPR_PASSWORD: ${REDPANDA_TOPR_PASSWORD:-}
             REDPANDA_BLNDR_PASSWORD: ${REDPANDA_BLNDR_PASSWORD:-}
+            REDPANDA_STUB_PASSWORD: ${REDPANDA_STUB_PASSWORD:-}
         volumes:
             - ./infra/redpanda/setup.sh:/setup.sh:ro
 

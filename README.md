@@ -3,7 +3,7 @@
 One login shared by topr and Blndr, and one front door for every request.
 The design is in [docs/system-guide.html](docs/system-guide.html).
 Teams building a product start at [docs/product-contract.md](docs/product-contract.md).
-Setting up a server is in [docs/deploy.md](docs/deploy.md).
+Setting up a server is in [docs/deploy.md](docs/deploy.md), and its cloud resources are Terraform in [infra/cloud/](infra/cloud/).
 
 ## Develop
 

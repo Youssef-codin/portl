@@ -51,6 +51,18 @@ jobs:
             - run: bun typecheck
             - run: bun run test
 
+    terraform:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  persist-credentials: false
+            - uses: hashicorp/setup-terraform@v3
+            - run: terraform fmt -check -recursive infra/cloud
+            # No backend and no credentials: this checks the code, not the cloud.
+            - run: terraform -chdir=infra/cloud/core init -backend=false && terraform -chdir=infra/cloud/core validate
+            - run: terraform -chdir=infra/cloud/events init -backend=false && terraform -chdir=infra/cloud/events validate
+
     # The server is Arm, and `check` runs nothing from the images.
     stack:
         runs-on: ubuntu-24.04-arm
