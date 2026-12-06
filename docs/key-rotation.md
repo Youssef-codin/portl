@@ -102,7 +102,9 @@ that have already logged in; only new logins need the new one. Tried locally for
 1. Set the new `REDPANDA_<USER>_PASSWORD` in `.env`.
 2. `docker compose -f compose.yaml run --rm redpanda-setup`, which also resets existing passwords.
 3. For `identity`: `docker compose -f compose.yaml up -d identity`. For a product: give its team the new
-   password and have them restart their consumer.
+   password and have them restart their consumer. For `stub`: its event source mapping reads the password
+   from Secrets Manager, so in `infra/cloud/events` export the new one as `TF_VAR_redpanda_stub_password`, then
+   `terraform plan -out=plan` and `terraform apply plan`.
 4. For `identity`, check for unsent events (see the [README](../README.md#events)).
 
 A leaked product password lets its holder read every user event: rotate it at once, then

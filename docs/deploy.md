@@ -18,8 +18,8 @@ You need:
 
 - Accounts for Oracle Cloud, Tailscale, Neon and AWS.
 - A domain you can add DNS records to. Below it is `example.com`, with `api.` and `kafka.` names.
-- On your laptop: the repo after `bun install`, Terraform 1.10 or later, Tailscale, the AWS CLI signed in as
-  an admin of the account, and an SSH key pair.
+- On your laptop: the repo after `bun install`, Terraform 1.10 or later, `jq`, Tailscale, the AWS CLI signed in
+  as an admin of the account, and an SSH key pair.
 - The code merged to `main`.
 
 Decide, because it is awkward to change later:
@@ -68,14 +68,15 @@ aws s3api put-bucket-versioning --bucket portl-tfstate-<account id> --versioning
 Then the settings, from the examples beside them. Both files are ignored by git:
 
 ```sh
-cd infra/cloud
-cp backend.hcl.example backend.hcl                         # the bucket and its region
-cp core/terraform.tfvars.example core/terraform.tfvars     # region, tenancy OCID, SSH key, budget email
+# From the repo's root.
+cp infra/cloud/backend.hcl.example infra/cloud/backend.hcl     # the bucket and its region
+cp infra/cloud/core/terraform.tfvars.example infra/cloud/core/terraform.tfvars   # region, OCID, SSH key, email
 ```
 
 ## 2. Deploy the cloud side
 
 ```sh
+# From the repo's root.
 bun run stub:build                                  # Terraform zips dist/stub/index.mjs
 cd infra/cloud/core
 terraform init -backend-config=../backend.hcl
@@ -85,10 +86,20 @@ terraform apply plan
 
 It prints `server_public_ip`, `stub_url` and `gateway_user`.
 
-- **"Out of host capacity"** means no free Arm machine is available right now. Run `plan` and `apply` again
-  later; nothing else is changed twice. The plan replaces the tailnet key if it expired meanwhile.
+- **"Out of host capacity"** means no free Arm machine is available right now. Try again later, with a fresh
+  tailnet key so the new server boots within the key's hour; nothing else is changed twice:
+
+    ```sh
+    terraform plan -replace=tailscale_tailnet_key.server -out=plan
+    terraform apply plan
+    ```
+
+- **If the server never joins the tailnet**, its first boot gave up: the apply stopped before the reserved IP
+  was attached, or the key had expired. The first boot cannot be run again, so terminate the instance in
+  Oracle's console, with its boot volume, then plan and apply as just above. `prevent_destroy` only stops
+  Terraform deleting the server; one deleted elsewhere is simply made again.
 - **Every plan replaces the tailnet key** once the server has used it. That is expected: the running server
-  ignores it, and a new server, after the old one was deleted in Oracle's console, gets the fresh one.
+  ignores it.
 - The server is `VM.Standard.A1.Flex` with **2 OCPUs and 12 GB**, the whole Always Free Arm allowance, on
   Ubuntu 24.04 with a 50 GB boot volume and a reserved public IP.
 - The security list lets in only TCP 80, 443 and 9093. **There is no public SSH.** On first boot the server

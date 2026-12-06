@@ -30,8 +30,12 @@ resource "aws_iam_role_policy_attachment" "stub_logs" {
 # The event source mapping reads its broker login and CA as the function's role.
 data "aws_iam_policy_document" "stub_broker_secrets" {
   statement {
-    actions   = ["secretsmanager:GetSecretValue"]
-    resources = ["arn:aws:secretsmanager:${var.aws_region}:*:secret:portl/redpanda/*"]
+    actions = ["secretsmanager:GetSecretValue"]
+    # Secrets Manager adds a random suffix to each name.
+    resources = [
+      "arn:aws:secretsmanager:${var.aws_region}:*:secret:portl/redpanda/stub-login-*",
+      "arn:aws:secretsmanager:${var.aws_region}:*:secret:portl/redpanda/ca-*",
+    ]
   }
 }
 
