@@ -50,3 +50,26 @@ jobs:
             - run: bun lint
             - run: bun typecheck
             - run: bun run test
+
+    # The server is Arm, and `check` runs nothing from the images.
+    stack:
+        runs-on: ubuntu-24.04-arm
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  persist-credentials: false
+            - name: Make a throwaway .env
+              run: echo "BETTER_AUTH_SECRET=$(openssl rand -base64 32)" > .env
+            - name: Check the server's Compose file alone
+              run: docker compose -f compose.yaml config --quiet
+            # In docs/deploy.md's order: the stub exits if its broker user does not exist yet.
+            - run: docker compose build
+            - name: Migrate
+              run: docker compose run --rm -T identity bun src/migrate.ts
+            - run: docker compose run --rm -T redpanda-setup
+            - run: docker compose up -d
+            - name: Wait for Caddy and a gateway
+              run: curl -kfsS --retry 30 --retry-delay 2 --retry-all-errors https://localhost/.well-known/jwks.json
+            - run: CURL_INSECURE=1 infra/smoke.sh https://localhost
+            - if: failure()
+              run: docker compose logs --no-color

@@ -8,6 +8,11 @@
 			request>headers delete
 		}
 	}
+
+	# Not h3: compose.yaml and the server's firewall open 443 for TCP only, so do not advertise it.
+	servers {
+		protocols h1 h2
+	}
 }
 
 {$API_DOMAIN} {
