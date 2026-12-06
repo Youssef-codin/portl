@@ -74,7 +74,10 @@ bunx sst deploy --stage production
 It prints `serverPublicIp`, `stubUrl` and `gatewayUser`. `stubReadsEvents` is `false` until step 6.
 
 - **"Out of host capacity"** means no free Arm machine is available right now. Run it again later; nothing
-  else is changed twice.
+  else is changed twice. If more than an hour has passed, run `bunx sst refresh --stage production` first:
+  the server's tailnet key expires after an hour, and a refresh replaces it.
+- **Making the server again**, after it was deleted in Oracle's console: `bunx sst refresh --stage production`,
+  then deploy. The refresh also replaces the tailnet key, which the old server used up.
 - The server is `VM.Standard.A1.Flex` with **2 OCPUs and 12 GB**, the whole Always Free Arm allowance, on
   Ubuntu 24.04 with a 50 GB boot volume and a reserved public IP.
 - The security list lets in only TCP 80, 443 and 9093. **There is no public SSH.** On first boot the server

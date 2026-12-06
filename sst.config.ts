@@ -8,7 +8,8 @@ export default $config({
         return {
             name: 'portl',
             home: 'aws',
-            removal: input?.stage === 'production' ? 'retain' : 'remove',
+            // Not 'retain', which keeps only buckets and tables: the server and the database must outlive a removal.
+            removal: input?.stage === 'production' ? 'retain-all' : 'remove',
             protect: input?.stage === 'production',
             providers: {
                 oci: { package: '@pulumi/oci', version: '5.9.0' },
@@ -89,6 +90,8 @@ export default $config({
             preauthorized: true,
             reusable: false,
             expiry: 3600,
+            // Once used or expired, `sst refresh` replaces it, for a new server (docs/deploy.md).
+            recreateIfInvalid: 'always',
             // A tagged device's key never expires, so the server stays on the tailnet.
             tags: ['tag:portl'],
         });
@@ -151,7 +154,7 @@ export default $config({
         new neon.Project('Database', {
             name: 'portl',
             // Close to the Lambdas, which the spec puts close to the server.
-            regionId: `aws-${aws.getRegionOutput().region}`,
+            regionId: $interpolate`aws-${aws.getRegionOutput().region}`,
             pgVersion: 17,
             defaultEndpointSettings: {
                 autoscalingLimitMinCu: 0.25,

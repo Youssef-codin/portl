@@ -4,6 +4,17 @@
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 
+# The reserved public address is attached only once the instance exists, and there is no other way out.
+tries=0
+until curl -sS -o /dev/null --max-time 5 https://download.docker.com/; do
+    tries=$((tries + 1))
+    if [ "$tries" -ge 60 ]; then
+        echo "no internet after 5 minutes: is the reserved public IP attached?" >&2
+        exit 1
+    fi
+    sleep 5
+done
+
 apt-get update
 apt-get upgrade -y
 apt-get install -y ca-certificates curl git
