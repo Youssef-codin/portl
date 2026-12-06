@@ -354,9 +354,19 @@ migration. Migrations only add things.
   `docker compose build --pull && docker compose pull`, then update as above.
 
 **Backups:** the data is in Neon; check how far back your plan can restore. Redpanda's is on the server's
-disk only: losing it loses events no product has read yet. Identity's last 7 days can be published again
-with `update outbox set "sentAt" = null, attempts = 0, "nextAttemptAt" = now();`, and products skip the
-`eventId`s they have handled. `.env` is only on the server:
+disk only: losing it loses events no product has read yet. Identity's last 7 days can be published again,
+and products skip the `eventId`s they have handled. Keep identity stopped until the outbox is reset: started
+earlier, it publishes the unsent events first, and a user's `user.updated` can then land before their
+`user.created`.
+
+```sh
+docker compose stop identity
+docker compose run --rm redpanda-setup
+# In Neon's SQL editor: update outbox set "sentAt" = null, attempts = 0, "nextAttemptAt" = now();
+docker compose up -d identity
+```
+
+`.env` is only on the server:
 keep `BETTER_AUTH_SECRET` (and `BETTER_AUTH_SECRETS`) somewhere safe, because the stored signing keys cannot
 be read without it.
 
