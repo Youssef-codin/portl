@@ -71,7 +71,12 @@ jobs:
               with:
                   persist-credentials: false
             - name: Make a throwaway .env
-              run: echo "BETTER_AUTH_SECRET=$(openssl rand -base64 32)" > .env
+              run: |
+                  {
+                      echo "BETTER_AUTH_SECRET=$(openssl rand -base64 32)"
+                      echo "TOPR_WEB_ORIGIN=http://localhost:5174"
+                      echo "BLNDR_WEB_ORIGIN=http://localhost:5175"
+                  } > .env
             - name: Check the server's Compose file alone
               run: docker compose -f compose.yaml config --quiet
             # In docs/deploy.md's order: the stub exits if its broker user does not exist yet.

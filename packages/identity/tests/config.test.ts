@@ -5,6 +5,8 @@ const env = {
     DATABASE_URL: 'postgres://localhost/portl',
     BETTER_AUTH_SECRET: 'x'.repeat(32),
     BETTER_AUTH_URL: 'https://api.example.com/auth',
+    TOPR_WEB_ORIGIN: 'https://topr.example.com',
+    BLNDR_WEB_ORIGIN: 'https://blndr.example.com',
 };
 
 describe('loadConfig', () => {
@@ -16,7 +18,13 @@ describe('loadConfig', () => {
         expect(config.rateLimit).toBe(true);
     });
 
-    test.each(['DATABASE_URL', 'BETTER_AUTH_SECRET', 'BETTER_AUTH_URL'])('requires %s', (name) => {
+    test.each([
+        'DATABASE_URL',
+        'BETTER_AUTH_SECRET',
+        'BETTER_AUTH_URL',
+        'TOPR_WEB_ORIGIN',
+        'BLNDR_WEB_ORIGIN',
+    ])('requires %s', (name) => {
         expect(() => loadConfig({ ...env, [name]: '' })).toThrow(name);
     });
 
@@ -30,6 +38,31 @@ describe('loadConfig', () => {
         'https://api.example.com/api/auth',
     ])('refuses the issuer %s', (url) => {
         expect(() => loadConfig({ ...env, BETTER_AUTH_URL: url })).toThrow('/auth');
+    });
+
+    test("reads each product's web origin", () => {
+        const config = loadConfig({ ...env, TOPR_WEB_ORIGIN: 'https://Topr.Example.com:443' });
+        expect(config.productOrigins).toEqual({
+            topr: 'https://topr.example.com',
+            blndr: 'https://blndr.example.com',
+        });
+    });
+
+    test.each(['http://localhost:5173', 'http://127.0.0.1:5173', 'http://[::1]:5173'])(
+        'allows the local HTTP origin %s',
+        (origin) => {
+            expect(loadConfig({ ...env, TOPR_WEB_ORIGIN: origin }).productOrigins.topr).toBe(origin);
+        },
+    );
+
+    test.each([
+        'http://topr.example.com',
+        'https://topr.example.com/app',
+        'https://topr.example.com/?x=1',
+        'https://user@topr.example.com',
+        'topr.example.com',
+    ])('refuses the product origin %s', (origin) => {
+        expect(() => loadConfig({ ...env, TOPR_WEB_ORIGIN: origin })).toThrow('TOPR_WEB_ORIGIN');
     });
 
     test('publishes no events without a broker', () => {

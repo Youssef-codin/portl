@@ -12,6 +12,28 @@ API gateway and shared identity for topr and Blndr. Bun monorepo:
 The spec is [docs/system-guide.html](docs/system-guide.html). Read it before writing a feature. Follow its
 build order. If the code has to differ from it, say so in the PR description.
 
+## Stack
+
+Decided. Do not swap, add a competing library, or drop one of these without asking first.
+
+- Runtime and package manager: Bun (not Node, npm, yarn or pnpm)
+- HTTP: Hono, in the gateway and identity (not Express or Fastify)
+- Auth: Better Auth, on Postgres (Neon)
+- DB access: Kysely for identity's own queries (no ORM)
+- Validation: Zod
+- Tests: `bun test` (not Vitest or Jest)
+- Lint and format: Biome (not ESLint or Prettier)
+- Infra: Terraform (not SST or Pulumi), Caddy, Redpanda, Redis
+- Account pages (`/account/*`): a React SPA in `packages/account-web`, built with Vite, served by identity
+  (not server-rendered Hono JSX, not Next.js)
+    - Router: TanStack Router (not React Router)
+    - Forms: TanStack Form with Zod schemas (not React Hook Form)
+    - Server calls: plain `fetch` to `/auth/*` and identity's `/account/api/*` (no TanStack Query)
+    - Fonts: Geist and Geist Mono self-hosted (not Google Fonts)
+    - CSS: plain CSS, one stylesheet (not Tailwind, not CSS-in-JS)
+    - Tests: `bun test` with Testing Library and happy-dom (not Vitest, not Playwright)
+    - Identity, not the SPA, checks `return_to` and opens products; the SPA only navigates to URLs identity returns
+
 ## Always
 
 - Use `bun` only. Never npm, yarn or pnpm.

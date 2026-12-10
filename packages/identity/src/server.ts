@@ -8,7 +8,7 @@ import { createRelay } from './relay.ts';
 const config = loadConfig();
 const pool = createPool(config.databaseUrl);
 const relay = config.relay && createRelay(pool, config.relay);
-const app = createApp(createAuth(config, pool, relay?.wake));
+const app = createApp(createAuth(config, pool, relay?.wake), config);
 const server = Bun.serve({ port: config.port, fetch: app.fetch, development: false });
 
 console.log(`[identity] listening on port ${server.port}`);

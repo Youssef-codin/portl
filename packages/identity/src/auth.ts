@@ -32,7 +32,7 @@ export function createAuth(config: Config, pool: Pool, onUserChange: () => void 
         secret: config.secret,
         secrets: config.secrets,
         database: pool,
-        trustedOrigins: config.trustedOrigins,
+        trustedOrigins: [...config.trustedOrigins, ...Object.values(config.productOrigins)],
         telemetry: { enabled: false },
         logger: { level: 'warn', log: logLibraryMessage },
         // Without this the router prints unexpected errors whole; see log.ts.

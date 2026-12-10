@@ -1,7 +1,14 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { createApp } from '../src/app.ts';
 import type { Auth } from '../src/auth.ts';
-import { createHarness, type Harness, ORIGIN, PASSWORD } from './harness.ts';
+import {
+    ACCOUNT_WEB_DIR,
+    createHarness,
+    type Harness,
+    ORIGIN,
+    PASSWORD,
+    PRODUCT_ORIGINS,
+} from './harness.ts';
 
 let identity: Harness;
 
@@ -96,9 +103,11 @@ describe('logs', () => {
     });
 
     test('keep an encoded line break in a failing path encoded', async () => {
-        const app = createApp({
-            handler: () => Promise.reject(new Error('down')),
-        } as unknown as Auth);
+        const app = createApp({ handler: () => Promise.reject(new Error('down')) } as unknown as Auth, {
+            baseUrl: `${ORIGIN}/auth`,
+            productOrigins: PRODUCT_ORIGINS,
+            accountWebDir: ACCOUNT_WEB_DIR,
+        });
 
         const output = await captureOutput(async () => {
             expect((await app.request(`${ORIGIN}/auth/%0Aforged`)).status).toBe(500);

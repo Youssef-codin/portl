@@ -1,4 +1,5 @@
-import { AUTH_BASE_PATH } from '@portl/auth-contract';
+import { fileURLToPath } from 'node:url';
+import { AUTH_BASE_PATH, PRODUCTS, type Product } from '@portl/auth-contract';
 
 export interface RelayConfig {
     brokers: string[];
@@ -23,6 +24,11 @@ export interface Config {
     google?: GoogleConfig;
     /** Public URL of identity, also the token issuer. */
     baseUrl: string;
+    /** Where each product's web app is served. The only places the account pages send a browser back to. */
+    productOrigins: Record<Product, string>;
+    /** The built account pages (packages/account-web). */
+    accountWebDir: string;
+    /** Product origins are trusted too, without being listed here. */
     trustedOrigins: string[];
     port: number;
     rateLimit: boolean;
@@ -43,6 +49,18 @@ const list = (value = '') =>
         .split(',')
         .map((item) => item.trim())
         .filter(Boolean);
+
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/** Spec: a product's web app is on HTTPS. Plain HTTP is allowed on this machine, for development. */
+function productOrigin(env: Env, name: string): string {
+    const url = URL.parse(required(env, name));
+    const secure = url?.protocol === 'https:' || (url?.protocol === 'http:' && LOCAL_HOSTS.has(url.hostname));
+    if (!url || !secure || url.href !== `${url.origin}/`) {
+        throw new Error(`${name} must be an https origin, with no path`);
+    }
+    return url.origin;
+}
 
 /** `<version>:<secret>,...`, as Better Auth reads `BETTER_AUTH_SECRETS`. */
 function loadSecrets(env: Env): Config['secrets'] {
@@ -89,12 +107,19 @@ export function loadConfig(env: Env = process.env): Config {
         throw new Error(`BETTER_AUTH_URL must end in ${AUTH_BASE_PATH}`);
     }
 
+    const productOrigins = Object.fromEntries(
+        PRODUCTS.map((product) => [product, productOrigin(env, `${product.toUpperCase()}_WEB_ORIGIN`)]),
+    ) as Record<Product, string>;
+
     return {
         databaseUrl: required(env, 'DATABASE_URL'),
         secret,
         secrets: loadSecrets(env),
         google: loadGoogleConfig(env),
         baseUrl,
+        productOrigins,
+        accountWebDir:
+            env.ACCOUNT_WEB_DIR || fileURLToPath(new URL('../../account-web/dist', import.meta.url)),
         trustedOrigins: list(env.TRUSTED_ORIGINS),
         port: Number(env.IDENTITY_PORT || 3001),
         rateLimit: true,
