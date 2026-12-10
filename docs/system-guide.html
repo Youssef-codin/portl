@@ -417,11 +417,11 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
       <tr><td>Gateway ×2</td><td>~100 MB each</td><td>Grows with traffic</td></tr>
       <tr><td>Redis</td><td>Tens of MB</td><td>Light</td></tr>
       <tr><td>Identity + relay</td><td>~200 MB</td><td>Heavy on login: capped at 1 core</td></tr>
-      <tr><td>Redpanda</td><td>1 GB (<code>--memory 1G</code>)</td><td>One core, shared (<code>--smp 1 --overprovisioned</code>)</td></tr>
+      <tr><td>Redpanda</td><td>3 GB (<code>--memory 3G</code>), more than it needs</td><td>One core, shared (<code>--smp 1 --overprovisioned</code>)</td></tr>
       <tr><td>Redpanda Console</td><td>~100 MB</td><td>Light</td></tr>
     </tbody>
   </table></div>
-  <p class="prose">Memory is never the problem. CPU is: password hashing is slow on purpose, so a burst of logins eats cores. The cap stops logins from starving the gateways. Hitting the 2-core ceiling in a load test is expected, and finding where it is counts as a result.</p>
+  <p class="prose">Redpanda gets 3 GB so the server never looks idle: Oracle reclaims an Always Free instance whose CPU, network and memory all stay under 20% for a week, and 20% of 12 GB is 2.4 GB. Memory is never the problem. CPU is: password hashing is slow on purpose, so a burst of logins eats cores. The cap stops logins from starving the gateways. Hitting the 2-core ceiling in a load test is expected, and finding where it is counts as a result.</p>
 </section>
 
 <section id="why">

@@ -4,4 +4,6 @@ compartment_id = "ocid1.tenancy.oc1..aaaa"
 ssh_public_key = "ssh-ed25519 AAAA... you@laptop"
 budget_email   = "you@example.com"
 
+# availability_domain = 1   # if the first one is out of host capacity
+
 # product_function_arns = ["arn:aws:lambda:eu-central-1:123456789012:function:topr"]
