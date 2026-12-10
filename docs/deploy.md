@@ -25,8 +25,9 @@ You need:
 Decide, because it is awkward to change later:
 
 - **Regions.** Your Oracle home region cannot be changed. Put Neon and the Lambdas close to it.
-- **Where web apps live.** There is no CORS: a browser app must be on the same origin as the API. The
-  session cookie is `SameSite=Lax`.
+- **Where web apps live.** The gateway answers CORS only for each product's registered web origin
+  (`TOPR_WEB_ORIGIN` for Topr). The session cookie is `SameSite=Lax`, so a web app must be on the
+  gateway's site (`topr.example.com` beside `api.example.com`), not on `*.workers.dev`.
 
 Know before real users arrive:
 
