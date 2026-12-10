@@ -8,7 +8,7 @@ import type { Config } from '../config.ts';
 import { openedProducts, openProduct } from '../products.ts';
 import { checkDestination } from './destination.ts';
 
-export type AccountConfig = Pick<Config, 'baseUrl' | 'productOrigins' | 'accountWebDir'>;
+export type AccountConfig = Pick<Config, 'baseUrl' | 'productOrigins' | 'accountWebDir' | 'google'>;
 
 export const PRODUCT_NAMES = { topr: 'topr', blndr: 'Blndr' } as const;
 
@@ -78,6 +78,7 @@ export function createAccountRoutes(auth: Auth, config: AccountConfig): Hono {
             returnTo: dest.returnTo,
             user: found && { name: found.user.name, email: found.user.email },
             opened,
+            google: config.google !== undefined,
         });
     });
 

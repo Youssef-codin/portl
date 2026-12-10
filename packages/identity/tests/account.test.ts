@@ -66,6 +66,7 @@ describe('GET /account/api/destination', () => {
             returnTo: RETURN_TO,
             user: null,
             opened: false,
+            google: false,
         });
     });
 
