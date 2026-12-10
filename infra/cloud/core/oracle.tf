@@ -96,7 +96,7 @@ data "oci_core_images" "ubuntu" {
 
 resource "oci_core_instance" "server" {
   compartment_id      = var.compartment_id
-  availability_domain = data.oci_identity_availability_domains.all.availability_domains[0].name
+  availability_domain = data.oci_identity_availability_domains.all.availability_domains[var.availability_domain].name
   display_name        = "portl"
   # Spec: the whole Always Free Arm allowance.
   shape = "VM.Standard.A1.Flex"

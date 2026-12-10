@@ -87,7 +87,8 @@ terraform apply plan
 
 It prints `server_public_ip`, `stub_url` and `gateway_user`.
 
-- **"Out of host capacity"** means no free Arm machine is available right now. Try again later, with a fresh
+- **"Out of host capacity"** means no free Arm machine is available right now. If your region has more than
+  one availability domain, set `availability_domain = 1` (or 2) in `terraform.tfvars`. Otherwise try again later, with a fresh
   tailnet key so the new server boots within the key's hour; nothing else is changed twice:
 
     ```sh
@@ -110,9 +111,9 @@ It prints `server_public_ip`, `stub_url` and `gateway_user`.
   server. The server, its address and the database have `prevent_destroy`: a plan that would delete them fails.
 
 **Oracle may reclaim an idle Always Free instance:** over 7 days, CPU, network and memory all under 20%
-(95th percentile for CPU). This stack at low traffic is likely to qualify. Upgrading the account to Pay As
-You Go is widely reported to prevent it, with Always Free resources still free; that is your call, and set a
-budget alert there if you do.
+(95th percentile for CPU). At low traffic, CPU and network will be under, so memory must not be: Redpanda
+is given 3 GB for that, and 20% of 12 GB is 2.4 GB. Check it in step 7. Upgrading the account to Pay As You
+Go is widely reported to prevent reclaiming too, but it puts a hold of about $100 on your card.
 
 **Watch Neon's free compute hours.** The project caps its compute at 0.25 CU and lets it sleep after 5 idle minutes.
 The plan allows 100 CU-hours a month, which at 0.25 CU is 400 hours, and a month is about 730. By arithmetic,
@@ -250,6 +251,9 @@ Then check by hand:
 - [ ] 9093 refuses plaintext and trusts only Redpanda's CA: `openssl s_client -connect kafka.example.com:9093
       -CAfile redpanda-ca.crt -verify_return_error </dev/null` ends with `Verify return code: 0 (ok)`, and without
       `-CAfile` it does not.
+- [ ] The server does not look idle to Oracle: `free -m` on the server shows over 2,400 MB used, and after a
+      day the instance's memory graph in Oracle's console (**Metrics**) stays over 20%. If it does not,
+      Redpanda has not touched the memory it was given; raise another service's use or upgrade the account.
 - [ ] After `sudo reboot`, everything comes back.
 
 Then update [product-contract.md](product-contract.md): check its statements about Lambda (permissions,
