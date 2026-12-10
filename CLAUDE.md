@@ -28,6 +28,7 @@ build order. If the code has to differ from it, say so in the PR description.
 - Only identity holds the token-signing private key.
 - No password, session, token or key appears in a log.
 - Every created user produces exactly one event in the outbox.
+- Identity redirects a browser only to the registered origin of the product it names.
 
 ## Git
 

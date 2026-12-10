@@ -111,12 +111,13 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
 <header class="top">
   <p class="eyebrow">System guide · Gateway + Identity</p>
   <h1>How the gateway and identity fit together</h1>
-  <p class="lede">One login shared by topr and Blndr, and one front door for every request. This page covers the gateway and identity: what each piece does, how a request moves through them, and the contract the products build against.</p>
+  <p class="lede">One portl account for topr and Blndr, and one front door for every request. This page covers the gateway and identity: what each piece does, how a request moves through them, and the contract the products build against.</p>
   <nav class="toc" aria-label="Sections">
     <a href="#map">The map</a>
     <a href="#journey">A request's journey</a>
     <a href="#pieces">The pieces</a>
     <a href="#tokens">Sessions and tokens</a>
+    <a href="#signin">Signing in</a>
     <a href="#contract">The product contract</a>
     <a href="#limits">Rate limits</a>
     <a href="#lockdown">Lockdown</a>
@@ -220,7 +221,7 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
     <li><div><strong>The product takes over</strong> <span class="where aws">AWS</span><br>It gets the request with a trusted <code>X-User-Id</code>. What it does from there is up to the product.</div></li>
     <li><div><strong>The response comes back</strong> <span class="where vps">VPS</span><br>Through the gateway and Caddy, logged with a request id.</div></li>
   </ol>
-  <p class="prose">Sign-up and login are shorter: Caddy, the rate limit, then the gateway forwards <code>/auth/*</code> to identity on the same VPS.</p>
+  <p class="prose">Sign-up and login are shorter: Caddy, the rate limit, then the gateway forwards <code>/auth/*</code>, and portl's pages under <code>/account/*</code>, to identity on the same VPS.</p>
 </section>
 
 <section id="pieces">
@@ -229,7 +230,7 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
     <div class="piece"><h3>Caddy <span class="where vps">VPS</span></h3><p>The only thing exposed to the internet. Gets and renews HTTPS certificates on its own and load-balances across the two gateways.</p></div>
     <div class="piece"><h3>Gateway ×2 <span class="where vps">VPS</span></h3><p>Hono. Checks tokens, enforces rate limits, signs requests to AWS. Knows nothing about what the products do.</p></div>
     <div class="piece"><h3>Redis <span class="where vps">VPS</span></h3><p>Holds the rate-limit counters so both gateways agree on how many requests a user has made.</p></div>
-    <div class="piece"><h3>Identity <span class="where vps">VPS</span></h3><p>Hono + Better Auth. Owns every account and session, issues access tokens, publishes its public keys. Its own container, capped at one CPU core.</p></div>
+    <div class="piece"><h3>Identity <span class="where vps">VPS</span></h3><p>Hono + Better Auth. Owns every account and session, serves portl's sign-in pages, issues access tokens, publishes its public keys. Its own container, capped at one CPU core.</p></div>
     <div class="piece"><h3>Neon <span class="where cloud">Neon</span></h3><p>Identity's Postgres database: users, sessions and the event outbox.</p></div>
     <div class="piece"><h3>Redpanda <span class="where vps">VPS</span></h3><p>A single Kafka-compatible broker. Carries identity's user events to the products, and any events the products want to share. AWS reads it for each product, so its Kafka port is public, behind TLS and SASL. Redpanda Console is its UI, reachable over Tailscale only.</p></div>
     <div class="piece"><h3>The products <span class="where aws">AWS</span></h3><p>topr and Blndr, as Lambdas. Upstreams the gateway forwards to, and targets of an event source mapping that reads Redpanda for them. They build against the contract below.</p></div>
@@ -251,7 +252,7 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
   </table></div>
   <h3>The flow</h3>
   <ol class="journey">
-    <li><div><strong>Log in</strong><br>Identity creates a session. The browser gets it as an <code>httpOnly</code> cookie. Only web apps are supported.</div></li>
+    <li><div><strong>Log in</strong><br>On portl's pages, <a href="#signin">below</a>. Identity creates a session. The browser gets it as an <code>httpOnly</code> cookie. Only web apps are supported.</div></li>
     <li><div><strong>Get an access token</strong><br>The app calls identity's token endpoint with the session and gets a 15-minute JWT.</div></li>
     <li><div><strong>Use it</strong><br>Every product request sends the JWT. The gateway checks it without calling identity.</div></li>
     <li><div><strong>Refresh</strong><br>Before it expires, or on a 401, the app gets a fresh JWT with the session and retries once.</div></li>
@@ -270,6 +271,40 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
   "exp": 1764345600
 }</code></pre>
   <p class="prose"><code>sub</code> is the user's one id across every product. <code>aud</code> lists the products the user has opened, and email is unique in identity, so nobody ends up with two accounts.</p>
+</section>
+
+<section id="signin">
+  <h2>Signing in with portl</h2>
+  <p class="prose">A user has one <strong>portl account</strong> for every product, and signs in only on portl's own pages, served by identity. The products never show a login form: they send the user to portl and get them back signed in. One screen with one look, wherever the user starts, is how they learn it's one account.</p>
+  <h3>The flow</h3>
+  <ol class="journey">
+    <li><div><strong>The product sends the user to portl</strong> <span class="where cloud">client</span><br>A "Sign in with portl" button goes to <code>/account/sign-in?product=blndr&amp;return_to=https://blndr.yourdomain.com/where-they-were</code>.</div></li>
+    <li><div><strong>portl looks for a session</strong> <span class="where vps">VPS</span><br>None: the sign-in page, with email and password, Google, and links to sign up or reset a password. Signed in from another product: "Continue to Blndr as sara@example.com", with a way to use a different account. Signed in and already using Blndr: no page, straight back.</div></li>
+    <li><div><strong>portl opens the product and sends them back</strong> <span class="where vps">VPS</span><br>Signing in or continuing adds <code>blndr</code> to the user's products, which is the token's <code>aud</code>, then redirects to <code>return_to</code>.</div></li>
+    <li><div><strong>The product gets a token</strong> <span class="where cloud">client</span><br>Its page calls <code>/auth/token</code> with the session cookie, as in <a href="#tokens">Sessions and tokens</a>.</div></li>
+  </ol>
+  <p class="prose">Signing out happens on portl too: <code>/account/sign-out?product=…&amp;return_to=…</code>. It ends the session, so the user is signed out of every product in that browser, and the page says so.</p>
+  <h3>The pages</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Page</th><th>For</th></tr></thead>
+    <tbody>
+      <tr><td><code>/account/sign-in</code></td><td>Email and password, Google, and "Continue as" when already signed in</td></tr>
+      <tr><td><code>/account/sign-up</code></td><td>A new account, which opens the product it came from</td></tr>
+      <tr><td><code>/account/sign-out</code></td><td>Ends the session and returns to the product</td></tr>
+      <tr><td><code>/account/forgot-password</code>, <code>/account/reset-password</code>, <code>/account/verify-email</code></td><td>Where the emails' links land. They arrive with email sending, in Hardening.</td></tr>
+    </tbody>
+  </table></div>
+  <p class="prose">Server-rendered with Hono JSX inside identity: no frontend framework, little JavaScript, styles inline. Rendering them costs little next to the password hashing behind them.</p>
+  <h3>Where the products live</h3>
+  <p class="prose">Every product's web app is on a subdomain of the API's domain: <code>topr.yourdomain.com</code>, <code>blndr.yourdomain.com</code> and <code>api.yourdomain.com</code>. The session cookie belongs to the API host with <code>SameSite=Lax</code>, which browsers send on a fetch from the same site but not from another one. A product on a domain of its own couldn't get tokens, and <code>SameSite=None</code> is no way out, since browsers increasingly block third-party cookies. A product that must live elsewhere would need a redirect-based token handoff, which isn't designed.</p>
+  <p class="prose">Product pages call the API from their own origin, so the gateway answers CORS preflights for each product's registered origin, on <code>/auth/token</code> and on product prefixes: <code>Access-Control-Allow-Origin</code> set to that exact origin, with credentials allowed. Any other origin gets no CORS headers.</p>
+  <h3>Keeping it safe</h3>
+  <ul class="prose">
+    <li><strong><code>return_to</code> is checked exactly.</strong> It must be HTTPS and on the registered origin of the product named in <code>product</code>. Anything else gets an error page and no redirect; otherwise sign-in would be an open redirect for phishing.</li>
+    <li><strong>Nothing happens on a GET.</strong> Continuing, signing up and signing out are form POSTs that pass the origin check. A link alone never opens a product or signs anyone out.</li>
+    <li><strong>The pages can't be framed</strong> (<code>frame-ancestors 'none'</code>), so "Continue" can't be clickjacked, and they load no third-party scripts.</li>
+    <li><strong>Forms count against the <code>/auth</code> limit.</strong> Submitting a password or asking for an email counts like a sign-in; page loads have their own, looser limit.</li>
+  </ul>
 </section>
 
 <section id="contract">
@@ -293,6 +328,8 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
         <li>Grant invoke to the gateway's AWS identity</li>
         <li>Read events through its own event source mapping, as its own consumer group, with its own broker credentials</li>
         <li>Never handle passwords, sessions or access tokens</li>
+        <li>Send users to portl to sign in, sign up and sign out, and never show a login form of its own</li>
+        <li>Serve its web app from a subdomain of the API's domain</li>
         <li>Accept repeated events: delivery is at least once, so skip an <code>eventId</code> it has already handled</li>
       </ul>
     </div>
@@ -300,7 +337,7 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
   <h3>How events reach a Lambda</h3>
   <p class="prose">A Lambda can't hold a broker connection, so it doesn't read Redpanda itself. Each product has an event source mapping for self-managed Kafka: AWS joins the product's consumer group with the product's broker login, polls the topic, and invokes the Lambda with a batch of records. If the Lambda throws, AWS retries the batch, so a failing product holds up only its own group. AWS keeps the broker login in Secrets Manager, about $0.40 a month per product.</p>
   <h3>Adding a product</h3>
-  <p class="prose">One route entry in the gateway, one audience value in identity, broker credentials with read access to the topics it needs, an event source mapping, and the product follows the contract. Nothing else changes.</p>
+  <p class="prose">One route entry in the gateway, one audience value in identity, its web origin, broker credentials with read access to the topics it needs, an event source mapping, and the product follows the contract. Nothing else changes.</p>
 </section>
 
 <section id="limits">
@@ -309,7 +346,8 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
   <div class="table-wrap"><table>
     <thead><tr><th>Route</th><th>Keyed by</th><th>Starting limit</th></tr></thead>
     <tbody>
-      <tr><td><code>/auth/*</code> sign-in, sign-up, token</td><td>IP</td><td>10 / minute</td></tr>
+      <tr><td><code>/auth/*</code> sign-in, sign-up, token, and portl's forms</td><td>IP</td><td>10 / minute</td></tr>
+      <tr><td><code>/account/*</code> page loads</td><td>IP</td><td>60 / minute</td></tr>
       <tr><td><code>/pay/*</code></td><td>User id</td><td>120 / minute</td></tr>
       <tr><td><code>/blndr/*</code></td><td>User id</td><td>120 / minute</td></tr>
       <tr><td><code>/.well-known/jwks.json</code></td><td>IP</td><td>60 / minute</td></tr>
@@ -335,6 +373,7 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
     <li>Only identity holds the token-signing private key.</li>
     <li>No password, session, token or key appears in a log.</li>
     <li>Every created user produces exactly one event in the outbox.</li>
+    <li>Identity redirects a browser only to the registered origin of the product it names.</li>
   </ol>
 </section>
 
@@ -391,6 +430,8 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
       <tr><td>Upstash</td><td>Billed per command; a 10-minute test can pass the free month. Redis on the VPS is free and closer.</td></tr>
       <tr><td>NGINX / Traefik</td><td>Both fine. Caddy gives automatic HTTPS in three lines of config.</td></tr>
       <tr><td>Fastify / Express</td><td>Hono uses web-standard requests, so Better Auth and fetch-based signing plug in directly.</td></tr>
+      <tr><td>Each product's own login screens</td><td>Two forms that look different read as two accounts, both products build the same screens, and reset and verification emails have no one page to link to.</td></tr>
+      <tr><td>A separate login host</td><td>An <code>accounts.</code> host would need the session cookie shared across subdomains so the API host sees it too. Pages on the API host keep the cookie on one host.</td></tr>
       <tr><td>Sessions only</td><td>Every request would need identity. Fine on one box, but identity becomes the bottleneck under load.</td></tr>
       <tr><td>SST / Pulumi</td><td>Their strengths are Lambda components, stages and live Lambda development. Here there is one server, so one stage, and one stub Lambda; the rest is Oracle, Tailscale and Neon, whose Terraform providers are the originals. Terraform describes it plainly and shows the plan before changing anything.</td></tr>
       <tr><td>Tailscale for the products</td><td>Function URLs are always public, and Lambdas aren't machines on a network. A private path needs paid AWS pieces.</td></tr>
@@ -431,7 +472,8 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
     <li><div><strong>Two instances + Redis</strong><br>Rate limits in Redis, Caddy balancing both gateways, first k6 baseline.</div></li>
     <li><div><strong>Events</strong><br>Outbox, Redpanda with SASL and ACLs, the relay publishing to <code>identity.user-events</code>, and the stub Lambda's handler for the batches an event source mapping sends. Locally, a small poller reads the topic as the stub's group and calls that handler the way AWS would.</div></li>
     <li><div><strong>Publish the contract</strong><br>Write down the headers, event shapes and rules above so the products can build against them.</div></li>
-    <li><div><strong>Hardening</strong><br>Key rotation drills, session cleanup, dashboards, Google login, the full load test.</div></li>
+    <li><div><strong>portl's pages</strong><br>Sign-in, sign-up, "Continue as" and sign-out in identity, the <code>return_to</code> checks, CORS for product origins and the page-load limit in the gateway. Then the product contract changes: products send users to portl instead of calling sign-in themselves.</div></li>
+    <li><div><strong>Hardening</strong><br>Key rotation drills, session cleanup, dashboards, Google login, sending email with the password-reset and verification pages, the full load test.</div></li>
   </ol>
 </section>
 
