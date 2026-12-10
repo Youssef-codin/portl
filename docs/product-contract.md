@@ -13,20 +13,22 @@ your product is yours to decide.**
 1. Expose your function URL with `AWS_IAM` auth only.
 2. Grant invoke to the AWS identity of the gateway, and to nobody else.
 3. Take the user from `X-User-Id`, and trust no other request header about who the user is.
-4. Never handle passwords, sessions or access tokens. Do not ask your clients to send them in a body,
+4. Send users to portl to sign in, sign up and sign out, and never show a login form of your own.
+5. Never handle passwords, sessions or access tokens. Do not ask your clients to send them in a body,
    query string or header of your own.
-5. Do your own authorisation. Reaching you does not mean the user was approved for anything.
-6. If you take events: give your Lambda an event source mapping that reads them as your own consumer group,
+6. Do your own authorisation. Reaching you does not mean the user was approved for anything.
+7. If you take events: give your Lambda an event source mapping that reads them as your own consumer group,
    throw from your handler if you could not store them, and accept repeats.
 
 ## Setting up
 
-| What           | Value                                                                   |
-| -------------- | ----------------------------------------------------------------------- |
-| Auth type      | `AWS_IAM`                                                               |
-| Region         | The one the gateway signs for (`AWS_REGION`). Ask the operator.         |
-| Product URL    | Your function URL's origin, with no path or query. Set as `<NAME>_URL`. |
-| Who may invoke | The gateway's IAM principal. Ask the operator for the ARN.              |
+| What           | Value                                                                                      |
+| -------------- | ------------------------------------------------------------------------------------------ |
+| Auth type      | `AWS_IAM`                                                                                  |
+| Region         | The one the gateway signs for (`AWS_REGION`). Ask the operator.                            |
+| Product URL    | Your function URL's origin, with no path or query. Set as `<NAME>_URL`.                    |
+| Web origin     | Where your web app is served: `https://<name>.<API's domain>`. Set as `<NAME>_WEB_ORIGIN`. |
+| Who may invoke | The gateway's IAM principal. Ask the operator for the ARN.                                 |
 
 A function URL needs both `lambda:InvokeFunctionUrl` and `lambda:InvokeFunction`. If your function is in a
 different AWS account from that principal, grant both on your function (and the operator must allow both on
@@ -119,15 +121,22 @@ user's. Do not log them.
 
 ### What your client app does
 
-1. Sign the user up or in at `/auth`, with a password (see the [README](../README.md#identity)) or with
-   [Google](../README.md#google-login).
-2. Once per user and product: `POST /auth/open-product` with `{ "product": "<name>" }`.
-3. `GET /auth/token` with the session cookie, after step 2, to get an access token.
-4. Send `Authorization: Bearer <token>` on every request to your prefix. On a 401, get a new token and retry
-   once.
+1. To sign a user in, send the browser to
+   `/account/sign-in?product=<name>&return_to=<a URL on your web origin>`, for example from a "Sign in with
+   portl" button. portl signs them in (or offers "Continue as" when they already are), adds your product to
+   their account and sends them back to `return_to`. Anything other than an HTTPS URL on your registered web
+   origin gets an error page and no redirect. `/account/sign-up` takes the same parameters.
+2. Back on your page, `GET /auth/token` with the session cookie (`credentials: 'include'`) to get an access
+   token.
+3. Send `Authorization: Bearer <token>` on every request to your prefix. On a 401, get a new token and retry
+   once. On a 403, the user hasn't opened your product: send them to `/account/sign-in` again.
+4. To sign out, send the browser to `/account/sign-out?product=<name>&return_to=<…>`. It signs the user out
+   of every product in that browser, after asking.
 
-The gateway sends no CORS headers and answers a preflight to a product path with 401 without passing it on,
-so a browser app must be on the same origin as the API.
+Your web app must be on a subdomain of the API's domain: the session cookie belongs to the API's host and
+is sent with `SameSite=Lax`, so only a page on the same site can use it to get tokens. The gateway answers
+CORS preflights from your registered web origin, with credentials, on `/auth/token` and on your own prefix.
+Any other origin, or any other path, gets no CORS headers.
 
 ## Responses
 

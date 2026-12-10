@@ -1,4 +1,4 @@
-import { PRODUCTS, type Product } from '@portl/auth-contract';
+import { loadWebOrigins, PRODUCTS, type Product } from '@portl/auth-contract';
 import type { AwsCredentials } from './sign.ts';
 
 export interface Config {
@@ -8,6 +8,8 @@ export interface Config {
     /** The `iss` of access tokens: identity's public URL. */
     issuer: string;
     upstreams: Record<Product, string>;
+    /** Where each product's web app is served: the only origins given CORS headers. */
+    webOrigins: Record<Product, string>;
     /** Holds the rate-limit counters that all gateways share. */
     redisUrl: string;
     aws: AwsCredentials;
@@ -41,6 +43,7 @@ export function loadConfig(env: Env = process.env): Config {
         upstreams: Object.fromEntries(
             PRODUCTS.map((product) => [product, origin(env, `${product.toUpperCase()}_URL`)]),
         ) as Record<Product, string>,
+        webOrigins: loadWebOrigins(env),
         redisUrl: required(env, 'REDIS_URL'),
         aws: {
             region: required(env, 'AWS_REGION'),

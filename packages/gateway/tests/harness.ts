@@ -9,6 +9,7 @@ import { createRateLimiter, createRedis, type RateLimiter } from '../src/limits.
 
 export const ISSUER = 'http://localhost:3000/auth';
 // Deliberately not REDIS_URL: Bun loads .env, which may point somewhere else.
+export const WEB_ORIGINS = { topr: 'https://topr.example.com', blndr: 'https://blndr.example.com' };
 export const TEST_REDIS_URL = process.env.TEST_REDIS_URL ?? 'redis://localhost:6379';
 export const AWS: StubCredentials = {
     region: 'eu-central-1',
@@ -106,6 +107,7 @@ export function startGateway(
         issuer: ISSUER,
         identityUrl,
         upstreams,
+        webOrigins: WEB_ORIGINS,
         redisUrl: TEST_REDIS_URL,
         aws: AWS,
         trustProxy: false,

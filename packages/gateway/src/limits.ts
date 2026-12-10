@@ -3,11 +3,12 @@ import { PRODUCTS, type Product } from '@portl/auth-contract';
 import { Redis } from 'ioredis';
 import { RateLimiterRedis, RateLimiterRes } from 'rate-limiter-flexible';
 
-export type LimitName = 'auth' | 'jwks' | Product;
+export type LimitName = 'auth' | 'account' | 'jwks' | Product;
 
 /** Spec: "Rate limits with two gateways". Requests per minute, per IP or per user id. */
 export const LIMITS = {
     auth: 10,
+    account: 60,
     jwks: 60,
     ...(Object.fromEntries(PRODUCTS.map((product) => [product, 120])) as Record<Product, number>),
 } satisfies Record<LimitName, number>;
