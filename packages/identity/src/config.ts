@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import { AUTH_BASE_PATH, PRODUCTS, type Product } from '@portl/auth-contract';
+import { AUTH_BASE_PATH, loadWebOrigins, type Product } from '@portl/auth-contract';
 
 export interface RelayConfig {
     brokers: string[];
@@ -50,18 +50,6 @@ const list = (value = '') =>
         .map((item) => item.trim())
         .filter(Boolean);
 
-const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
-
-/** Spec: a product's web app is on HTTPS. Plain HTTP is allowed on this machine, for development. */
-function productOrigin(env: Env, name: string): string {
-    const url = URL.parse(required(env, name));
-    const secure = url?.protocol === 'https:' || (url?.protocol === 'http:' && LOCAL_HOSTS.has(url.hostname));
-    if (!url || !secure || url.href !== `${url.origin}/`) {
-        throw new Error(`${name} must be an https origin, with no path`);
-    }
-    return url.origin;
-}
-
 /** `<version>:<secret>,...`, as Better Auth reads `BETTER_AUTH_SECRETS`. */
 function loadSecrets(env: Env): Config['secrets'] {
     const entries = list(env.BETTER_AUTH_SECRETS);
@@ -107,9 +95,7 @@ export function loadConfig(env: Env = process.env): Config {
         throw new Error(`BETTER_AUTH_URL must end in ${AUTH_BASE_PATH}`);
     }
 
-    const productOrigins = Object.fromEntries(
-        PRODUCTS.map((product) => [product, productOrigin(env, `${product.toUpperCase()}_WEB_ORIGIN`)]),
-    ) as Record<Product, string>;
+    const productOrigins = loadWebOrigins(env);
 
     return {
         databaseUrl: required(env, 'DATABASE_URL'),

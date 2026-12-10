@@ -63,15 +63,26 @@ main {
     flex: 1;
     display: flex;
     justify-content: center;
-    align-items: flex-end;
-    padding: 0 16px;
+    align-items: center;
+    padding: 16px 16px clamp(32px, 10vh, 120px);
 }
 .arch {
+    position: relative;
     width: 100%;
     max-width: 468px;
     padding: 14px 14px 0;
     border-radius: 234px 234px 0 0;
     background: var(--mist);
+}
+.arch::after {
+    content: "";
+    position: absolute;
+    left: -36px;
+    right: -36px;
+    bottom: -6px;
+    height: 6px;
+    border-radius: 3px;
+    background: var(--slate);
 }
 .card {
     min-height: 320px;

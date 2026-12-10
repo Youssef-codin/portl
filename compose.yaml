@@ -30,6 +30,8 @@ x-gateway: &gateway
         BETTER_AUTH_URL: ${BETTER_AUTH_URL:-}
         TOPR_URL: ${TOPR_URL:-}
         BLNDR_URL: ${BLNDR_URL:-}
+        TOPR_WEB_ORIGIN: ${TOPR_WEB_ORIGIN:-}
+        BLNDR_WEB_ORIGIN: ${BLNDR_WEB_ORIGIN:-}
         AWS_REGION: ${AWS_REGION:-}
         AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
         AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}

@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import type { Config } from './config.ts';
 import { type Env, requestContext } from './context.ts';
+import { cors } from './cors.ts';
 import { createIdentityHandler } from './handlers/identity.ts';
 import { createProductHandler } from './handlers/product.ts';
 import type { RateLimiter } from './limits.ts';
@@ -28,6 +29,7 @@ export function createApp(config: Config, limiter: RateLimiter, options: AppOpti
     app.get(HEALTH_PATH, (c) => c.text('ok'));
 
     app.use(requestContext(config.trustProxy));
+    app.use(cors(config.webOrigins));
     app.use(
         bodyLimit({ maxSize: MAX_BODY_BYTES, onError: (c) => c.json({ message: 'Payload Too Large' }, 413) }),
     );

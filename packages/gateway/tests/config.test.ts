@@ -6,6 +6,8 @@ const env = {
     BETTER_AUTH_URL: 'https://api.example.com/auth',
     TOPR_URL: 'https://abc.lambda-url.eu-central-1.on.aws/',
     BLNDR_URL: 'https://def.lambda-url.eu-central-1.on.aws',
+    TOPR_WEB_ORIGIN: 'https://topr.example.com',
+    BLNDR_WEB_ORIGIN: 'https://blndr.example.com',
     REDIS_URL: 'redis://localhost:6379',
     AWS_REGION: 'eu-central-1',
     AWS_ACCESS_KEY_ID: 'id',
@@ -29,6 +31,16 @@ describe('config', () => {
         for (const name of Object.keys(env)) {
             expect(() => loadConfig({ ...env, [name]: '' })).toThrow(`${name} is not set`);
         }
+    });
+
+    test("reads each product's web origin", () => {
+        expect(loadConfig(env).webOrigins).toEqual({
+            topr: 'https://topr.example.com',
+            blndr: 'https://blndr.example.com',
+        });
+        expect(() => loadConfig({ ...env, TOPR_WEB_ORIGIN: 'http://topr.example.com' })).toThrow(
+            'TOPR_WEB_ORIGIN',
+        );
     });
 
     test('refuses a URL whose path would be lost', () => {

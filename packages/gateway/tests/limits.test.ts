@@ -61,7 +61,7 @@ async function hammer(count: number, path: string, headers: Record<string, strin
 
 describe('rate limits', () => {
     test("are the spec's", () => {
-        expect(LIMITS).toEqual({ auth: 10, jwks: 60, topr: 120, blndr: 120 });
+        expect(LIMITS).toEqual({ auth: 10, account: 60, jwks: 60, topr: 120, blndr: 120 });
     });
 
     test("holds a user's total across both gateways, per product", async () => {
@@ -115,6 +115,20 @@ describe('rate limits', () => {
             expect((await first.call(path, { headers })).status).toBe(200);
         }
         expect((await first.call('/auth/token', { headers: from('198.51.100.21') })).status).toBe(200);
+    });
+
+    test('allows 60 account page loads a minute per address, and any number of their assets', async () => {
+        const headers = from('198.51.100.40');
+        const pages = ['/account/sign-in', '/account/api/destination', '/account'];
+        const statuses = [];
+        for (let i = 0; i < 61; i++) {
+            const gateway = i % 2 ? second : first;
+            statuses.push((await gateway.call(pages[i % 3] as string, { headers })).status);
+        }
+        expect(statuses.filter((status) => status === 200)).toHaveLength(60);
+        expect(statuses.at(-1)).toBe(429);
+        expect((await first.call('/account/assets/index-abc.js', { headers })).status).toBe(200);
+        expect((await first.call('/auth/sign-in/email', { method: 'POST', headers })).status).toBe(200);
     });
 
     test('allows 60 key fetches a minute per address', async () => {
