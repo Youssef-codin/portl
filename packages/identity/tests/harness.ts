@@ -1,4 +1,5 @@
 import { expect } from 'bun:test';
+import { fileURLToPath } from 'node:url';
 import { createApp } from '../src/app.ts';
 import { type Auth, createAuth, migrate } from '../src/auth.ts';
 import type { Config } from '../src/config.ts';
@@ -10,6 +11,9 @@ const ADMIN_URL = process.env.TEST_DATABASE_URL ?? 'postgres://portl:portl@local
 export const BASE_URL = 'http://localhost:3001/auth';
 export const ORIGIN = 'http://localhost:3001';
 export const PASSWORD = 'correct horse battery staple';
+/** A stand-in for the built app, so identity's tests don't depend on a Vite build. */
+export const ACCOUNT_WEB_DIR = fileURLToPath(new URL('./account-web', import.meta.url));
+export const PRODUCT_ORIGINS = { topr: 'https://topr.example.com', blndr: 'https://blndr.example.com' };
 
 export async function createHarness(overrides: Partial<Config> = {}, onUserChange?: () => void) {
     const database = `portl_test_${crypto.randomUUID().replaceAll('-', '')}`;
@@ -22,6 +26,8 @@ export async function createHarness(overrides: Partial<Config> = {}, onUserChang
         databaseUrl: url.toString(),
         secret: 'test-secret-that-is-long-enough-to-pass',
         baseUrl: BASE_URL,
+        productOrigins: PRODUCT_ORIGINS,
+        accountWebDir: ACCOUNT_WEB_DIR,
         trustedOrigins: [],
         port: 0,
         rateLimit: false,
@@ -43,8 +49,10 @@ export async function createHarness(overrides: Partial<Config> = {}, onUserChang
     }
 
     /** An identity process on this database, as after a restart with a changed config. */
-    const start = (changes: Partial<Config> = {}) =>
-        client(createAuth({ ...config, ...changes }, pool, onUserChange));
+    function start(changes: Partial<Config> = {}) {
+        const changed = { ...config, ...changes };
+        return client(createAuth(changed, pool, onUserChange), changed);
+    }
 
     return { ...start(), pool, start, close };
 }
@@ -55,8 +63,8 @@ export const cookieOf = (response: Response) =>
         .map((cookie) => cookie.split(';')[0])
         .join('; ');
 
-function client(auth: Auth) {
-    const app = createApp(auth);
+function client(auth: Auth, config: Config) {
+    const app = createApp(auth, config);
 
     function call(path: string, init: { body?: unknown; headers?: Record<string, string> } = {}) {
         const { body, headers = {} } = init;

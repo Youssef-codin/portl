@@ -294,15 +294,24 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
       <tr><td><code>/account/forgot-password</code>, <code>/account/reset-password</code>, <code>/account/verify-email</code></td><td>Where the emails' links land. They arrive with email sending, in Hardening.</td></tr>
     </tbody>
   </table></div>
-  <p class="prose">Server-rendered with Hono JSX inside identity: no frontend framework, little JavaScript, styles inline. Rendering them costs little next to the password hashing behind them.</p>
+  <p class="prose">A React app (Vite, TanStack Router and TanStack Form) in its own package, <code>account-web</code>, built to static files that identity serves under <code>/account/*</code>. It signs in by calling identity's <code>/auth/*</code> endpoints from the same origin, so the session cookie stays on the API host. Identity keeps every decision that matters on the server, in a small JSON API under <code>/account/api/*</code>:</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Endpoint</th><th>Does</th></tr></thead>
+    <tbody>
+      <tr><td><code>GET /account/api/destination?product=…&amp;return_to=…</code></td><td>Checks <code>return_to</code>. Answers with the checked URL, the signed-in user if any, and whether they already use the product. Changes nothing.</td></tr>
+      <tr><td><code>POST /account/api/open</code></td><td>Adds the product to the signed-in user's products and answers with the checked <code>return_to</code>.</td></tr>
+      <tr><td><code>GET /account/api/products</code></td><td>Each product's name and web origin, for the error page's links.</td></tr>
+    </tbody>
+  </table></div>
+  <p class="prose">The app only ever navigates to a URL identity sent back, never to one it read from its own address bar.</p>
   <h3>Where the products live</h3>
   <p class="prose">Every product's web app is on a subdomain of the API's domain: <code>topr.yourdomain.com</code>, <code>blndr.yourdomain.com</code> and <code>api.yourdomain.com</code>. The session cookie belongs to the API host with <code>SameSite=Lax</code>, which browsers send on a fetch from the same site but not from another one. A product on a domain of its own couldn't get tokens, and <code>SameSite=None</code> is no way out, since browsers increasingly block third-party cookies. A product that must live elsewhere would need a redirect-based token handoff, which isn't designed.</p>
   <p class="prose">Product pages call the API from their own origin, so the gateway answers CORS preflights for each product's registered origin, on <code>/auth/token</code> and on product prefixes: <code>Access-Control-Allow-Origin</code> set to that exact origin, with credentials allowed. Any other origin gets no CORS headers.</p>
   <h3>Keeping it safe</h3>
   <ul class="prose">
     <li><strong><code>return_to</code> is checked exactly.</strong> It must be HTTPS and on the registered origin of the product named in <code>product</code>. Anything else gets an error page and no redirect; otherwise sign-in would be an open redirect for phishing.</li>
-    <li><strong>Nothing happens on a GET.</strong> Continuing, signing up and signing out are form POSTs that pass the origin check. A link alone never opens a product or signs anyone out.</li>
-    <li><strong>The pages can't be framed</strong> (<code>frame-ancestors 'none'</code>), so "Continue" can't be clickjacked, and they load no third-party scripts.</li>
+    <li><strong>Nothing happens on a GET.</strong> Continuing, signing up and signing out are POSTs that pass the origin check. A link alone never opens a product or signs anyone out.</li>
+    <li><strong>The pages can't be framed</strong> (<code>frame-ancestors 'none'</code>), so "Continue" can't be clickjacked. Their CSP allows scripts, styles, fonts and requests from identity's own origin only: no third-party scripts, and no inline ones.</li>
     <li><strong>Forms count against the <code>/auth</code> limit.</strong> Submitting a password or asking for an email counts like a sign-in; page loads have their own, looser limit.</li>
   </ul>
 </section>
@@ -347,7 +356,7 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
     <thead><tr><th>Route</th><th>Keyed by</th><th>Starting limit</th></tr></thead>
     <tbody>
       <tr><td><code>/auth/*</code> sign-in, sign-up, token, and portl's forms</td><td>IP</td><td>10 / minute</td></tr>
-      <tr><td><code>/account/*</code> page loads</td><td>IP</td><td>60 / minute</td></tr>
+      <tr><td><code>/account/*</code> page loads (not its scripts, styles or fonts)</td><td>IP</td><td>60 / minute</td></tr>
       <tr><td><code>/pay/*</code></td><td>User id</td><td>120 / minute</td></tr>
       <tr><td><code>/blndr/*</code></td><td>User id</td><td>120 / minute</td></tr>
       <tr><td><code>/.well-known/jwks.json</code></td><td>IP</td><td>60 / minute</td></tr>
