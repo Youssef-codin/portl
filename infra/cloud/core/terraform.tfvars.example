@@ -2,7 +2,6 @@
 aws_region     = "eu-central-1"
 compartment_id = "ocid1.tenancy.oc1..aaaa"
 ssh_public_key = "ssh-ed25519 AAAA... you@laptop"
-budget_email   = "you@example.com"   # leave out if the account already has a budget
 
 # availability_domain = 1   # if the first one is out of host capacity
 

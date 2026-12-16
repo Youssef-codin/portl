@@ -18,18 +18,6 @@ variable "ssh_public_key" {
   type = string
 }
 
-variable "budget_email" {
-  description = "Where the AWS budget alert goes. Leave it unset if the account already has a budget, and none is made."
-  type        = string
-  default     = null
-}
-
-variable "budget_limit_usd" {
-  description = "The monthly AWS spend that emails budget_email. The default alerts on the first cent."
-  type        = string
-  default     = "0.01"
-}
-
 variable "product_function_arns" {
   description = "Each product's function ARN, as its team gives it (docs/deploy.md, step 8). The stub is always included."
   type        = list(string)
