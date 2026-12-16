@@ -22,6 +22,12 @@ variable "budget_email" {
   type = string
 }
 
+variable "budget_limit_usd" {
+  description = "The monthly AWS spend that emails budget_email. The default alerts on the first cent."
+  type        = string
+  default     = "0.01"
+}
+
 variable "product_function_arns" {
   description = "Each product's function ARN, as its team gives it (docs/deploy.md, step 8). The stub is always included."
   type        = list(string)
