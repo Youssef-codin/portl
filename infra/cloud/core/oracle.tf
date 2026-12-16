@@ -71,7 +71,7 @@ resource "oci_core_subnet" "public" {
 }
 
 resource "tailscale_tailnet_key" "server" {
-  description   = "portl server, first boot"
+  description   = "portl-server-first-boot"
   preauthorized = true
   reusable      = false
   expiry        = 3600
