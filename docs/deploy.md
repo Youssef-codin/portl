@@ -4,8 +4,8 @@ From nothing to a running gateway: one Oracle server running the gateways, ident
 Tailscale for admin access, a Neon database and a stub Lambda behind an IAM-authenticated function URL. The design is in [system-guide.html](system-guide.html).
 
 The cloud resources are Terraform, in [`infra/cloud/`](../infra/cloud/). `core` creates the Oracle network and
-server, its Tailscale key, the Neon project, and on AWS the stub Lambda, the gateway's IAM user and a budget
-alert. `events` adds the stub's event source mapping once the server runs. What runs on the server is Compose,
+server, its Tailscale key, the Neon project, and on AWS the stub Lambda, the gateway's IAM user and, unless the
+account already has one, a budget alert. `events` adds the stub's event source mapping once the server runs. What runs on the server is Compose,
 set up by hand.
 
 **These steps have not been run against Oracle, Tailscale, Neon or AWS.** The Compose stack and

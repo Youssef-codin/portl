@@ -19,7 +19,9 @@ variable "ssh_public_key" {
 }
 
 variable "budget_email" {
-  type = string
+  description = "Where the AWS budget alert goes. Leave it unset if the account already has a budget, and none is made."
+  type        = string
+  default     = null
 }
 
 variable "budget_limit_usd" {

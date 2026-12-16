@@ -101,6 +101,7 @@ resource "aws_iam_user_policy" "gateway_invoke" {
 
 # Every request past the gateway invokes a Lambda.
 resource "aws_budgets_budget" "monthly" {
+  count        = var.budget_email == null ? 0 : 1
   name         = "portl"
   budget_type  = "COST"
   limit_amount = var.budget_limit_usd
