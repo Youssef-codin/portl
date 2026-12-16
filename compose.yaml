@@ -98,10 +98,10 @@ services:
             - -c
             - rpk redpanda config set redpanda.developer_mode false && exec rpk redpanda start "$$@"
             - --
-        # Spec: one core shared, 1 GB.
+        # Spec: one core shared, 3 GB, which keeps the server's memory over Oracle's idle threshold.
         command:
             - --smp=1
-            - --memory=1G
+            - --memory=3G
             - --overprovisioned
             # The public listener is for AWS's event source mappings, and takes only TLS (infra/redpanda/tls.sh).
             - --set

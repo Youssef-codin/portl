@@ -8,11 +8,13 @@ variable "compartment_id" {
   type        = string
 }
 
-variable "ssh_public_key" {
-  type = string
+variable "availability_domain" {
+  description = "Which of the region's availability domains the server goes in, from 0. Try another on \"Out of host capacity\"."
+  type        = number
+  default     = 0
 }
 
-variable "budget_email" {
+variable "ssh_public_key" {
   type = string
 }
 
