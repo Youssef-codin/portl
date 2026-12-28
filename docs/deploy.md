@@ -324,7 +324,7 @@ docker compose run --rm identity bun src/migrate.ts
 docker compose run --rm redpanda-setup
 docker compose up -d --no-deps identity
 docker compose up -d --no-deps gateway
-docker compose up -d                       # anything else whose settings changed
+docker compose up -d --remove-orphans      # anything else that changed; removes services no longer in Compose
 ```
 
 After a change to `infra/Caddyfile`: `docker compose up -d --force-recreate caddy`.
