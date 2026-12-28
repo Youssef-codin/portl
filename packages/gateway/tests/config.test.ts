@@ -8,7 +8,6 @@ const env = {
     BLNDR_URL: 'https://def.lambda-url.eu-central-1.on.aws',
     TOPR_WEB_ORIGIN: 'https://topr.example.com',
     BLNDR_WEB_ORIGIN: 'https://blndr.example.com',
-    REDIS_URL: 'redis://localhost:6379',
     AWS_REGION: 'eu-central-1',
     AWS_ACCESS_KEY_ID: 'id',
     AWS_SECRET_ACCESS_KEY: 'secret',

@@ -134,13 +134,13 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
   <h2>The map</h2>
   <p class="prose">Everything a user touches goes through the Oracle VM. The products run on AWS Lambda, and AWS refuses any request the gateway didn't sign. Identity's events go through Redpanda on the VM, and AWS reads them from there for each product.</p>
   <div class="map">
-    <svg viewBox="0 0 760 636" role="img" aria-label="Clients reach Caddy on the Oracle VM, which balances across two gateway instances sharing Redis. The gateways send login traffic to identity and SigV4-signed product traffic to the topr and Blndr Lambdas on AWS. Identity stores its data in Neon and publishes user events to Redpanda on the VM, which AWS reads to invoke the products.">
+    <svg viewBox="0 0 760 548" role="img" aria-label="Clients reach Caddy on the Oracle VM, which passes requests to the gateway. The gateway sends login traffic to identity and SigV4-signed product traffic to the topr and Blndr Lambdas on AWS. Identity stores its data in Neon and publishes user events to Redpanda on the VM, which AWS reads to invoke the products.">
       <defs>
         <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="s-arrow"/></marker>
       </defs>
-      <rect x="16" y="88" width="392" height="460" rx="10" class="s-vps"/>
+      <rect x="16" y="88" width="392" height="372" rx="10" class="s-vps"/>
       <text x="32" y="110" class="t-zone">Oracle VM · 2 OCPUs / 12 GB</text>
-      <rect x="452" y="88" width="292" height="460" rx="10" class="s-aws"/>
+      <rect x="452" y="88" width="292" height="372" rx="10" class="s-aws"/>
       <text x="468" y="110" class="t-zone">AWS · the products</text>
 
       <rect x="102" y="20" width="220" height="44" rx="8" class="s-box"/>
@@ -150,34 +150,21 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
 
       <rect x="40" y="128" width="344" height="48" rx="8" class="s-box"/>
       <text x="56" y="150" class="t-name">Caddy</text>
-      <text x="56" y="166" class="t-sub">HTTPS certificates, splits traffic between gateways</text>
+      <text x="56" y="166" class="t-sub">HTTPS certificates, passes requests to the gateway</text>
 
-      <path d="M130 176V206" class="s-edge" marker-end="url(#ar)"/>
-      <path d="M294 176V206" class="s-edge" marker-end="url(#ar)"/>
+      <path d="M212 176V206" class="s-edge" marker-end="url(#ar)"/>
 
-      <rect x="40" y="208" width="164" height="64" rx="8" class="s-hot"/>
-      <text x="56" y="232" class="t-name">Gateway #1</text>
-      <text x="56" y="250" class="t-sub">Hono · checks tokens</text>
-      <text x="56" y="264" class="t-sub">rate limits, signs</text>
-      <rect x="220" y="208" width="164" height="64" rx="8" class="s-hot"/>
-      <text x="236" y="232" class="t-name">Gateway #2</text>
-      <text x="236" y="250" class="t-sub">Same code, second</text>
-      <text x="236" y="264" class="t-sub">copy</text>
+      <rect x="40" y="208" width="344" height="64" rx="8" class="s-hot"/>
+      <text x="56" y="232" class="t-name">Gateway</text>
+      <text x="56" y="250" class="t-sub">Hono · checks tokens, signs requests</text>
+      <text x="56" y="264" class="t-sub">Rate limits, counted in its memory</text>
 
-      <path d="M122 272V308" class="s-edge s-dash"/>
-      <path d="M302 272V308" class="s-edge s-dash"/>
-      <path d="M122 308H302" class="s-edge s-dash"/>
-      <path d="M212 308V320" class="s-edge s-dash" marker-end="url(#ar)"/>
-      <rect x="130" y="322" width="164" height="44" rx="8" class="s-box"/>
-      <text x="146" y="341" class="t-name">Redis</text>
-      <text x="146" y="357" class="t-sub">Shared rate-limit counters</text>
-
-      <rect x="40" y="392" width="344" height="60" rx="8" class="s-box"/>
-      <text x="56" y="414" class="t-name">Identity (Better Auth)</text>
-      <text x="56" y="430" class="t-sub">Sign-up, login, sessions, tokens, public keys</text>
-      <text x="56" y="444" class="t-sub">Outbox relay publishes user events</text>
-      <path d="M40 240H28V420H38" class="s-edge" marker-end="url(#ar)"/>
-      <text x="24" y="384" class="t-edge" transform="rotate(-90 24 384)">/auth/*</text>
+      <rect x="40" y="304" width="344" height="60" rx="8" class="s-box"/>
+      <text x="56" y="326" class="t-name">Identity (Better Auth)</text>
+      <text x="56" y="342" class="t-sub">Sign-up, login, sessions, tokens, public keys</text>
+      <text x="56" y="356" class="t-sub">Outbox relay publishes user events</text>
+      <path d="M40 240H28V332H38" class="s-edge" marker-end="url(#ar)"/>
+      <text x="24" y="296" class="t-edge" transform="rotate(-90 24 296)">/auth/*</text>
 
       <path d="M384 226H466" class="s-edge" marker-end="url(#ar)"/>
       <text x="390" y="218" class="t-edge">/pay/*</text>
@@ -192,20 +179,20 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
       <text x="484" y="335" class="t-name">Blndr</text>
       <text x="484" y="353" class="t-sub">Lambda · function URL, AWS_IAM auth</text>
 
-      <path d="M302 452V474" class="s-edge s-dash" marker-end="url(#ar)"/>
-      <rect x="220" y="476" width="164" height="56" rx="8" class="s-box"/>
-      <text x="236" y="499" class="t-name">Redpanda</text>
-      <text x="236" y="517" class="t-sub">identity.user-events</text>
-      <path d="M384 504H596V370" class="s-edge s-dash" marker-end="url(#ar)"/>
-      <text x="462" y="496" class="t-edge">AWS polls, invokes</text>
+      <path d="M302 364V386" class="s-edge s-dash" marker-end="url(#ar)"/>
+      <rect x="220" y="388" width="164" height="56" rx="8" class="s-box"/>
+      <text x="236" y="411" class="t-name">Redpanda</text>
+      <text x="236" y="429" class="t-sub">identity.user-events</text>
+      <path d="M384 416H596V370" class="s-edge s-dash" marker-end="url(#ar)"/>
+      <text x="462" y="408" class="t-edge">AWS polls, invokes</text>
 
-      <rect x="40" y="572" width="344" height="48" rx="8" class="s-box"/>
-      <text x="56" y="594" class="t-name">Neon Postgres</text>
-      <text x="56" y="610" class="t-sub">Identity's database: users, sessions, outbox</text>
-      <path d="M122 452V570" class="s-edge" marker-end="url(#ar)"/>
+      <rect x="40" y="484" width="344" height="48" rx="8" class="s-box"/>
+      <text x="56" y="506" class="t-name">Neon Postgres</text>
+      <text x="56" y="522" class="t-sub">Identity's database: users, sessions, outbox</text>
+      <path d="M122 364V482" class="s-edge" marker-end="url(#ar)"/>
     </svg>
   </div>
-  <p class="caption">Solid arrows carry user requests. Dashed lines are internal: shared counters and events. AWS reads the topic for every product that subscribes and invokes its Lambda; one arrow is drawn to keep the map readable.</p>
+  <p class="caption">Solid arrows carry user requests. Dashed lines are events. AWS reads the topic for every product that subscribes and invokes its Lambda; one arrow is drawn to keep the map readable.</p>
 </section>
 
 <section id="journey">
@@ -213,9 +200,9 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
   <p class="prose">What happens when a logged-in user calls a product, say <code>POST /blndr/orders</code>.</p>
   <ol class="journey">
     <li><div><strong>The app sends the request</strong> <span class="where cloud">client</span><br>With the user's short-lived access token in the <code>Authorization</code> header.</div></li>
-    <li><div><strong>Caddy takes it</strong> <span class="where vps">VPS</span><br>It handles HTTPS and hands the request to one of the two gateways.</div></li>
+    <li><div><strong>Caddy takes it</strong> <span class="where vps">VPS</span><br>It handles HTTPS and hands the request to the gateway.</div></li>
     <li><div><strong>The gateway checks the token</strong> <span class="where vps">VPS</span><br>Signature, issuer, expiry, and that <code>blndr</code> is in the token's audience, using identity's public keys cached in memory. Identity isn't called. Bad token: 401. Wrong product: 403.</div></li>
-    <li><div><strong>The gateway checks the rate limit</strong> <span class="where vps">VPS</span><br>It bumps this user's counter in Redis, shared by both gateways. Over the limit: 429.</div></li>
+    <li><div><strong>The gateway checks the rate limit</strong> <span class="where vps">VPS</span><br>It bumps this user's counter in its own memory. Over the limit: 429.</div></li>
     <li><div><strong>The gateway rewrites headers and signs</strong> <span class="where vps">VPS</span><br>It removes any <code>X-User-Id</code> the client sent, sets its own from the token, drops the <code>/blndr</code> prefix, and signs the request with its AWS key.</div></li>
     <li><div><strong>AWS checks the signature</strong> <span class="where aws">AWS</span><br>Unsigned or wrongly signed requests are rejected before any product code runs.</div></li>
     <li><div><strong>The product takes over</strong> <span class="where aws">AWS</span><br>It gets the request with a trusted <code>X-User-Id</code>. What it does from there is up to the product.</div></li>
@@ -227,9 +214,8 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
 <section id="pieces">
   <h2>The pieces</h2>
   <div class="pieces">
-    <div class="piece"><h3>Caddy <span class="where vps">VPS</span></h3><p>The only thing exposed to the internet. Gets and renews HTTPS certificates on its own and load-balances across the two gateways.</p></div>
-    <div class="piece"><h3>Gateway ×2 <span class="where vps">VPS</span></h3><p>Hono. Checks tokens, enforces rate limits, signs requests to AWS. Knows nothing about what the products do.</p></div>
-    <div class="piece"><h3>Redis <span class="where vps">VPS</span></h3><p>Holds the rate-limit counters so both gateways agree on how many requests a user has made.</p></div>
+    <div class="piece"><h3>Caddy <span class="where vps">VPS</span></h3><p>The only thing exposed to the internet. Gets and renews HTTPS certificates on its own and passes requests to the gateway.</p></div>
+    <div class="piece"><h3>Gateway <span class="where vps">VPS</span></h3><p>Hono. Checks tokens, enforces rate limits, signs requests to AWS. One instance, because the rate-limit counters are in its memory. Knows nothing about what the products do.</p></div>
     <div class="piece"><h3>Identity <span class="where vps">VPS</span></h3><p>Hono + Better Auth. Owns every account and session, serves portl's sign-in pages, issues access tokens, publishes its public keys. Its own container, capped at one CPU core.</p></div>
     <div class="piece"><h3>Neon <span class="where cloud">Neon</span></h3><p>Identity's Postgres database: users, sessions and the event outbox.</p></div>
     <div class="piece"><h3>Redpanda <span class="where vps">VPS</span></h3><p>A single Kafka-compatible broker. Carries identity's user events to the products, and any events the products want to share. AWS reads it for each product, so its Kafka port is public, behind TLS and SASL. Redpanda Console is its UI, reachable over Tailscale only.</p></div>
@@ -350,8 +336,8 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
 </section>
 
 <section id="limits">
-  <h2>Rate limits with two gateways</h2>
-  <p class="prose">With one gateway, counters could live in its memory. With two, each would see only half the traffic, and a user could get double their limit by landing on both. So the counters live in Redis, which both share.</p>
+  <h2>Rate limits</h2>
+  <p class="prose">There is one gateway, so the counters live in its memory. With two, each would see only half the traffic, and a user could get double their limit by landing on both. Running a second gateway means moving the counters to a store that both share, such as Redis.</p>
   <div class="table-wrap"><table>
     <thead><tr><th>Route</th><th>Keyed by</th><th>Starting limit</th></tr></thead>
     <tbody>
@@ -362,8 +348,8 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
       <tr><td><code>/.well-known/jwks.json</code></td><td>IP</td><td>60 / minute</td></tr>
     </tbody>
   </table></div>
-  <p class="prose">Use a library with a Redis store, such as <code>rate-limiter-flexible</code> with <code>ioredis</code>. Better Auth also rate-limits its own endpoints, so login gets two layers. If Redis goes down, the gateway keeps serving without limits rather than failing every request.</p>
-  <p class="prose">This is the part worth proving under load: hammer both gateways at once and show a user's total stays at the limit.</p>
+  <p class="prose">The gateway uses the in-memory limiter of <code>rate-limiter-flexible</code>. It drops each counter when its minute ends, so many different addresses can't fill the memory for good. A restart resets the counters, which gives a client at most one extra minute's worth of requests. Better Auth also rate-limits its own endpoints, so login gets two layers.</p>
+  <p class="prose">This is the part worth proving under load: hammer the gateway with one user's requests at once and show the total stays at the limit.</p>
 </section>
 
 <section id="lockdown">
@@ -414,14 +400,13 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
     <thead><tr><th>Container</th><th>Rough memory</th><th>CPU</th></tr></thead>
     <tbody>
       <tr><td>Caddy</td><td>~50 MB</td><td>Light</td></tr>
-      <tr><td>Gateway ×2</td><td>~100 MB each</td><td>Grows with traffic</td></tr>
-      <tr><td>Redis</td><td>Tens of MB</td><td>Light</td></tr>
+      <tr><td>Gateway</td><td>~100 MB</td><td>Grows with traffic</td></tr>
       <tr><td>Identity + relay</td><td>~200 MB</td><td>Heavy on login: capped at 1 core</td></tr>
       <tr><td>Redpanda</td><td>3 GB (<code>--memory 3G</code>), more than it needs</td><td>One core, shared (<code>--smp 1 --overprovisioned</code>)</td></tr>
       <tr><td>Redpanda Console</td><td>~100 MB</td><td>Light</td></tr>
     </tbody>
   </table></div>
-  <p class="prose">Redpanda gets 3 GB so the server never looks idle: Oracle reclaims an Always Free instance whose CPU, network and memory all stay under 20% for a week, and 20% of 12 GB is 2.4 GB. Memory is never the problem. CPU is: password hashing is slow on purpose, so a burst of logins eats cores. The cap stops logins from starving the gateways. Hitting the 2-core ceiling in a load test is expected, and finding where it is counts as a result.</p>
+  <p class="prose">Redpanda gets 3 GB so the server never looks idle: Oracle reclaims an Always Free instance whose CPU, network and memory all stay under 20% for a week, and 20% of 12 GB is 2.4 GB. Memory is never the problem. CPU is: password hashing is slow on purpose, so a burst of logins eats cores. The cap stops logins from starving the gateway. Hitting the 2-core ceiling in a load test is expected, and finding where it is counts as a result.</p>
 </section>
 
 <section id="why">
@@ -436,7 +421,8 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
       <tr><td>Apache Kafka</td><td>Same API, but a JVM that wants more memory and CPU than a 2-core box spares. Redpanda is one binary and runs well as a single node. Code written for one works on the other.</td></tr>
       <tr><td>Redis pub/sub, Postgres <code>NOTIFY</code></td><td>Fire and forget: a subscriber that's down misses the event for good.</td></tr>
       <tr><td>POSTing events to each product</td><td>Each product needs an events route the gateway must keep clients away from, and the relay has to track delivery per product.</td></tr>
-      <tr><td>Upstash</td><td>Billed per command; a 10-minute test can pass the free month. Redis on the VPS is free and closer.</td></tr>
+      <tr><td>Upstash</td><td>Billed per command; a 10-minute test can pass the free month. Counters in the gateway's memory are free and closer.</td></tr>
+      <tr><td>Redis for rate limits, with two gateways</td><td>One more service, and a rule for when it's down, to protect counters that last a minute. Both gateways would sit on the same machine, so the second adds little safety. Worth it once there is a second machine.</td></tr>
       <tr><td>NGINX / Traefik</td><td>Both fine. Caddy gives automatic HTTPS in three lines of config.</td></tr>
       <tr><td>Fastify / Express</td><td>Hono uses web-standard requests, so Better Auth and fetch-based signing plug in directly.</td></tr>
       <tr><td>Each product's own login screens</td><td>Two forms that look different read as two accounts, both products build the same screens, and reset and verification emails have no one page to link to.</td></tr>
@@ -452,10 +438,10 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
   <h2>Stress testing</h2>
   <ul class="prose">
     <li><strong>Run k6 from another machine.</strong> On the VPS itself, the load generator fights your services for the same two cores and the numbers mean nothing.</li>
-    <li><strong>Test the gateway's paths:</strong> a login storm, token refreshes, rejected tokens, and authenticated traffic spread across both gateways.</li>
+    <li><strong>Test the gateway's paths:</strong> a login storm, token refreshes, rejected tokens, and authenticated traffic from many users.</li>
     <li><strong>Record every run:</strong> requests per second, p95 latency added by the gateway, error rate, and rate-limit rejections.</li>
     <li><strong>Watch the AWS bill.</strong> Traffic that passes the gateway invokes Lambdas, which are billed per request. Set a budget alert before the first big run, or point load tests at a stub upstream.</li>
-    <li><strong>Things to look for:</strong> where the 2 cores saturate, whether limits hold across both gateways, how identity copes with a login spike, consumer lag during a sign-up burst, and JWKS refetches.</li>
+    <li><strong>Things to look for:</strong> where the 2 cores saturate, whether limits hold under load, how identity copes with a login spike, consumer lag during a sign-up burst, and JWKS refetches.</li>
   </ul>
 </section>
 
@@ -465,7 +451,7 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
   <ul class="prose">
     <li><strong>Go fully private:</strong> gateway and broker inside AWS, products in a VPC, nothing reachable from the internet except the front door.</li>
     <li><strong>Swap the gateway</strong> for AWS API Gateway (HTTP API) with its JWT authorizer.</li>
-    <li><strong>More than one machine</strong> for the gateways, so one server going down isn't an outage.</li>
+    <li><strong>More than one machine</strong> for the gateway, so one server going down isn't an outage. The rate-limit counters then move to a shared store.</li>
     <li><strong>A three-node Redpanda cluster</strong>, so events survive losing a node.</li>
     <li><strong>Replace long-lived AWS keys</strong> with certificate-based IAM Roles Anywhere.</li>
     <li><strong>Private database access</strong> for identity instead of Neon over the public internet.</li>
@@ -478,7 +464,7 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
     <li><div><strong>Skeleton</strong><br>Monorepo, CI, the VPS with Caddy and Docker Compose, Tailscale for SSH, and one stub Lambda behind an IAM-auth function URL. The cloud resources are Terraform in <code>infra/cloud/</code>.</div></li>
     <li><div><strong>Identity</strong><br>Better Auth with email and password, sessions, the JWT plugin and its public keys, a Neon database, and the shared <code>auth-contract</code> package.</div></li>
     <li><div><strong>Gateway</strong><br>Routing, token checks, header rewriting, signing to the stub Lambda, request ids.</div></li>
-    <li><div><strong>Two instances + Redis</strong><br>Rate limits in Redis, Caddy balancing both gateways, first k6 baseline.</div></li>
+    <li><div><strong>Rate limits</strong><br>Counters in the gateway's memory, one gateway behind Caddy, first k6 baseline.</div></li>
     <li><div><strong>Events</strong><br>Outbox, Redpanda with SASL and ACLs, the relay publishing to <code>identity.user-events</code>, and the stub Lambda's handler for the batches an event source mapping sends. Locally, a small poller reads the topic as the stub's group and calls that handler the way AWS would.</div></li>
     <li><div><strong>Publish the contract</strong><br>Write down the headers, event shapes and rules above so the products can build against them.</div></li>
     <li><div><strong>portl's pages</strong><br>Sign-in, sign-up, "Continue as" and sign-out in identity, the <code>return_to</code> checks, CORS for product origins and the page-load limit in the gateway. Then the product contract changes: products send users to portl instead of calling sign-in themselves.</div></li>
@@ -487,7 +473,7 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
 </section>
 
 <footer>
-  Sources for prices and limits: <a href="https://docs.oracle.com/iaas/Content/FreeTier/resourceref.htm">Oracle Always Free</a>, <a href="https://aws.amazon.com/api-gateway/pricing/">AWS API Gateway pricing</a>, <a href="https://upstash.com/pricing/redis">Upstash pricing</a>, <a href="https://better-auth.com/docs/plugins">Better Auth plugins</a>, <a href="https://docs.redpanda.com/">Redpanda docs</a>. Checked November 2026; free tiers change, so recheck before relying on them. Events moved to Redpanda in December 2026; the products stay on Lambda and read it through event source mappings.
+  Sources for prices and limits: <a href="https://docs.oracle.com/iaas/Content/FreeTier/resourceref.htm">Oracle Always Free</a>, <a href="https://aws.amazon.com/api-gateway/pricing/">AWS API Gateway pricing</a>, <a href="https://upstash.com/pricing/redis">Upstash pricing</a>, <a href="https://better-auth.com/docs/plugins">Better Auth plugins</a>, <a href="https://docs.redpanda.com/">Redpanda docs</a>. Checked November 2026; free tiers change, so recheck before relying on them. Events moved to Redpanda in December 2026; the products stay on Lambda and read it through event source mappings. Rate limits moved from Redis to the gateway's memory, and from two gateways to one, in December 2026.
 </footer>
 </div>
 

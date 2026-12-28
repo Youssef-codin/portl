@@ -61,7 +61,7 @@ resource "aws_lambda_function_url" "stub" {
   authorization_type = "AWS_IAM"
 }
 
-# The gateways' user may call function URLs and nothing else. Its access key is made by hand, so the secret is
+# The gateway's user may call function URLs and nothing else. Its access key is made by hand, so the secret is
 # never in this state (docs/deploy.md).
 resource "aws_iam_user" "gateway" {
   name = "portl-gateway"

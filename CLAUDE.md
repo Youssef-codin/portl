@@ -23,7 +23,7 @@ Decided. Do not swap, add a competing library, or drop one of these without aski
 - Validation: Zod
 - Tests: `bun test` (not Vitest or Jest)
 - Lint and format: Biome (not ESLint or Prettier)
-- Infra: Terraform (not SST or Pulumi), Caddy, Redpanda, Redis
+- Infra: Terraform (not SST or Pulumi), Caddy, Redpanda
 - Account pages (`/account/*`): a React SPA in `packages/account-web`, built with Vite, served by identity
   (not server-rendered Hono JSX, not Next.js)
     - Router: TanStack Router (not React Router)

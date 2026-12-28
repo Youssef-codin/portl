@@ -24,8 +24,7 @@ export function createApp(config: Config, limiter: RateLimiter, options: AppOpti
     const forwardToProduct = createProductHandler(config, limiter, upstreamTimeoutMs, options.keys);
     const app = new Hono<Env>();
 
-    // Ahead of the logging middleware, so health checks leave no lines. It does not depend on Redis:
-    // a gateway without it still serves.
+    // Ahead of the logging middleware, so health checks leave no lines.
     app.get(HEALTH_PATH, (c) => c.text('ok'));
 
     app.use(requestContext(config.trustProxy));

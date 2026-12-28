@@ -1,11 +1,10 @@
 import { isIP } from 'node:net';
 import { PRODUCTS, type Product } from '@portl/auth-contract';
-import { Redis } from 'ioredis';
-import { RateLimiterRedis, RateLimiterRes } from 'rate-limiter-flexible';
+import { RateLimiterMemory, RateLimiterRes } from 'rate-limiter-flexible';
 
 export type LimitName = 'auth' | 'account' | 'jwks' | Product;
 
-/** Spec: "Rate limits with two gateways". Requests per minute, per IP or per user id. */
+/** Spec: "Rate limits". Requests per minute, per IP or per user id. */
 export const LIMITS = {
     auth: 10,
     account: 60,
@@ -32,61 +31,27 @@ export function addressKey(address: string): string {
     return `${[...left, ...zeros, ...right].slice(0, 4).join(':')}::/64`;
 }
 
-/** A connection that fails at once instead of holding requests while Redis is away. */
-export function createRedis(url: string): Redis {
-    const redis = new Redis(url, {
-        enableOfflineQueue: false,
-        maxRetriesPerRequest: 0,
-        // A command resent after reconnecting would count a request that was already let through.
-        autoResendUnfulfilledCommands: false,
-        commandTimeout: 200,
-        // Drops a connection that has stopped answering, so later requests do not each wait for it.
-        socketTimeout: 1000,
-        connectTimeout: 2000,
-        retryStrategy: (attempts) => Math.min(attempts * 200, 2000),
-    });
-    // Reconnecting emits one of these every few seconds; the limiter reports the outage once.
-    redis.on('error', () => {});
-    return redis;
-}
-
-export function createRateLimiter(redis: Redis, keyPrefix = 'portl:limit'): RateLimiter {
+/**
+ * Counters live in this process, so a second gateway would give each client up to double the limit.
+ * The limiter drops a key when its window ends, so memory holds one minute of clients at most.
+ */
+export function createRateLimiter(): RateLimiter {
     const limiters = Object.fromEntries(
         Object.entries(LIMITS).map(([name, points]) => [
             name,
-            new RateLimiterRedis({
-                storeClient: redis,
-                keyPrefix: `${keyPrefix}:${name}`,
-                points,
-                duration: WINDOW_SECONDS,
-            }),
+            new RateLimiterMemory({ points, duration: WINDOW_SECONDS }),
         ]),
-    ) as Record<LimitName, RateLimiterRedis>;
-    let failing = false;
-
-    function report(error?: unknown) {
-        const now = error !== undefined;
-        if (now === failing) return;
-        failing = now;
-        const name = error instanceof Error ? error.name : typeof error;
-        if (now) console.error(`[gateway] rate limits are off, Redis is unavailable (${name})`);
-        else console.log('[gateway] rate limits are back on');
-    }
+    ) as Record<LimitName, RateLimiterMemory>;
 
     return {
         async consume(limit, key) {
             try {
                 await limiters[limit].consume(key);
-                report();
+                return undefined;
             } catch (error) {
-                // Spec: if Redis goes down, keep serving without limits.
-                if (error instanceof RateLimiterRes) {
-                    report();
-                    return Math.max(1, Math.ceil(error.msBeforeNext / 1000));
-                }
-                report(error);
+                if (!(error instanceof RateLimiterRes)) throw error;
+                return Math.max(1, Math.ceil(error.msBeforeNext / 1000));
             }
-            return undefined;
         },
     };
 }

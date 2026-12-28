@@ -11,7 +11,7 @@ Setting up a server is in [docs/deploy.md](docs/deploy.md), and its cloud resour
 bun install
 cp .env.example .env
 # set BETTER_AUTH_SECRET in .env
-docker compose up -d --wait redis postgres redpanda
+docker compose up -d --wait postgres redpanda
 docker compose run --rm redpanda-setup   # broker users, topic and ACLs; safe to repeat
 bun run identity:migrate   # again after pulling: it is safe to repeat
 bun run identity:dev   # :3001
@@ -20,13 +20,12 @@ bun run gateway:dev    # :3000, in another terminal
 bun lint && bun typecheck && bun run test
 ```
 
-Local Postgres listens on port 5433, Redis on 6379 and Redpanda on 19092. The tests create and drop their
-own databases and `portl.test.*` topics, and write short-lived Redis keys under `portl:test:`; set
-`TEST_DATABASE_URL`, `TEST_REDIS_URL` or `TEST_KAFKA_BROKERS` to use other servers.
+Local Postgres listens on port 5433 and Redpanda on 19092. The tests create and drop their own databases and
+`portl.test.*` topics; set `TEST_DATABASE_URL` or `TEST_KAFKA_BROKERS` to use other servers.
 
 ## The whole stack in Compose
 
-Caddy, two gateways, identity (capped at one CPU), Redis, and locally Postgres and the stub. Needs
+Caddy, the gateway, identity (capped at one CPU), Redpanda, and locally Postgres and the stub. Needs
 `BETTER_AUTH_SECRET` in `.env` and ports 80 and 443 free.
 
 ```sh
@@ -60,7 +59,8 @@ A product receives `X-User-Id`, `X-Email-Verified` and `X-Request-Id`, set by th
 access token or cookies. `Set-Cookie` from a product is dropped. Requests to products are SigV4-signed for
 a Lambda function URL with `AWS_IAM` auth.
 
-Rate limits are counted in Redis, which every gateway shares. Over the limit is 429 with `Retry-After`.
+Rate limits are counted in the gateway's memory. Over the limit is 429 with `Retry-After`. Run only one
+gateway: each would keep its own counts, and two would double every limit. A restart resets the counts.
 
 | Requests                                                      | Counted per | Limit a minute |
 | ------------------------------------------------------------- | ----------- | -------------- |
@@ -69,8 +69,7 @@ Rate limits are counted in Redis, which every gateway shares. Over the limit is 
 | `/pay/*`                                                      | user id     | 120            |
 | `/blndr/*`                                                    | user id     | 120            |
 
-An IPv6 address counts as its /64. If Redis is down, requests are served without limits. `GET /healthz` is
-for the load balancer and is not reachable through Caddy.
+An IPv6 address counts as its /64. `GET /healthz` is for Caddy's own checks and is not reachable through it.
 
 To add a product: its name in `PRODUCTS` (auth-contract), its prefix in `gateway/src/routes.ts`, and
 `<NAME>_URL` in the environment (and in `compose.yaml`).

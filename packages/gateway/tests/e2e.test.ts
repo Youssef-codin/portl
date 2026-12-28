@@ -2,16 +2,8 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import type { Echo } from '@portl/stub-product';
 import { type FakeGoogle, fakeGoogle, GOOGLE } from '../../identity/tests/google.ts';
 import { BASE_URL, createHarness, type Harness, ORIGIN, PASSWORD } from '../../identity/tests/harness.ts';
-import {
-    bearer,
-    captureLogs,
-    type Gateway,
-    products,
-    serve,
-    startGateway,
-    startLimiter,
-    stubProduct,
-} from './harness.ts';
+import { createRateLimiter } from '../src/limits.ts';
+import { bearer, captureLogs, type Gateway, products, serve, startGateway, stubProduct } from './harness.ts';
 
 // The real identity service (and its Postgres) behind the gateway, with the stub as the product.
 const logs = captureLogs();
@@ -20,7 +12,6 @@ let identity: Harness;
 let identityServer: ReturnType<typeof serve>;
 let product: ReturnType<typeof stubProduct>;
 let gateway: Gateway;
-let limits: Awaited<ReturnType<typeof startLimiter>>;
 let google: FakeGoogle;
 
 beforeAll(async () => {
@@ -28,7 +19,6 @@ beforeAll(async () => {
     identity = await createHarness({ rateLimit: true, google: GOOGLE });
     identityServer = serve(identity.app.fetch);
     product = stubProduct();
-    limits = await startLimiter();
     gateway = startGateway(
         {
             identityUrl: identityServer.url,
@@ -36,12 +26,11 @@ beforeAll(async () => {
             issuer: BASE_URL,
             trustProxy: true,
         },
-        { limiter: limits.limiter },
+        { limiter: createRateLimiter() },
     );
 });
 afterAll(async () => {
     gateway.stop();
-    limits.stop();
     identityServer.stop();
     product.stop();
     google.restore();

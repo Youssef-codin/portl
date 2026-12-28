@@ -10,8 +10,6 @@ export interface Config {
     upstreams: Record<Product, string>;
     /** Where each product's web app is served: the only origins given CORS headers. */
     webOrigins: Record<Product, string>;
-    /** Holds the rate-limit counters that all gateways share. */
-    redisUrl: string;
     aws: AwsCredentials;
     /** A proxy is in front, so the client's address is the last X-Forwarded-For entry. */
     trustProxy: boolean;
@@ -44,7 +42,6 @@ export function loadConfig(env: Env = process.env): Config {
             PRODUCTS.map((product) => [product, origin(env, `${product.toUpperCase()}_URL`)]),
         ) as Record<Product, string>,
         webOrigins: loadWebOrigins(env),
-        redisUrl: required(env, 'REDIS_URL'),
         aws: {
             region: required(env, 'AWS_REGION'),
             accessKeyId: required(env, 'AWS_ACCESS_KEY_ID'),

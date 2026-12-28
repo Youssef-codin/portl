@@ -5,12 +5,10 @@ import { createLocalStub, type StubCredentials } from '@portl/stub-product';
 import { exportJWK, generateKeyPair, type JWK, SignJWT } from 'jose';
 import { type AppOptions, createApp } from '../src/app.ts';
 import type { Config } from '../src/config.ts';
-import { createRateLimiter, createRedis, type RateLimiter } from '../src/limits.ts';
+import type { RateLimiter } from '../src/limits.ts';
 
 export const ISSUER = 'http://localhost:3000/auth';
-// Deliberately not REDIS_URL: Bun loads .env, which may point somewhere else.
 export const WEB_ORIGINS = { topr: 'https://topr.example.com', blndr: 'https://blndr.example.com' };
-export const TEST_REDIS_URL = process.env.TEST_REDIS_URL ?? 'redis://localhost:6379';
 export const AWS: StubCredentials = {
     region: 'eu-central-1',
     accessKeyId: 'AKIDLOCALTEST',
@@ -108,7 +106,6 @@ export function startGateway(
         identityUrl,
         upstreams,
         webOrigins: WEB_ORIGINS,
-        redisUrl: TEST_REDIS_URL,
         aws: AWS,
         trustProxy: false,
         ...rest,
@@ -146,20 +143,3 @@ export type Gateway = ReturnType<typeof startGateway>;
 export const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 
 export const products = (url: string): Record<Product, string> => ({ topr: url, blndr: url });
-
-/** A limiter on the test Redis, with counters of its own. */
-export async function startLimiter(url = TEST_REDIS_URL, prefix = `portl:test:${crypto.randomUUID()}`) {
-    const redis = createRedis(url);
-    await new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => {
-            redis.disconnect();
-            // Not the URL, which may hold a password.
-            reject(new Error(`no Redis at ${new URL(url).host}`));
-        }, 3000);
-        redis.once('ready', () => {
-            clearTimeout(timer);
-            resolve();
-        });
-    });
-    return { limiter: createRateLimiter(redis, prefix), prefix, stop: () => redis.disconnect() };
-}

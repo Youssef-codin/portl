@@ -7,7 +7,7 @@ the `docker compose ... keys-cli.ts` form.
 | ---------------------- | ----------------------------------------------- | --------------------------- |
 | Token signing key      | identity's database (`jwks`), encrypted         | On a schedule, or if leaked |
 | `BETTER_AUTH_SECRET`   | identity's environment                          | If leaked, or by policy     |
-| AWS access key         | the gateways' environment                       | On a schedule, or if leaked |
+| AWS access key         | the gateway's environment                       | On a schedule, or if leaked |
 | Google client secret   | identity's environment                          | If leaked, or by policy     |
 | Redpanda user password | the server's `.env`, and the user's own service | If leaked, or by policy     |
 
@@ -20,8 +20,8 @@ keys() { docker compose -f compose.yaml run --rm identity bun src/keys-cli.ts "$
 ## Token signing key
 
 Identity publishes every key in `jwks` at `/.well-known/jwks.json` and signs with the newest active one.
-Gateways cache the published keys for 10 minutes. So a new key is published first, signed with once every
-gateway can have it, and the old one removed once its tokens have expired. Nobody is signed out and no
+The gateway caches the published keys for 10 minutes. So a new key is published first, signed with once the
+gateway must have it, and the old one removed once its tokens have expired. Nobody is signed out and no
 request fails.
 
 1. `keys stage`: publishes a new key. Nothing is signed with it.
@@ -36,15 +36,15 @@ next refresh, within about 10 minutes.
 
 ### If the signing key has leaked
 
-Whoever has it can sign a token for any user until the gateways forget it.
+Whoever has it can sign a token for any user until the gateway forgets it.
 
 1. `keys emergency`: signs with a new key and removes every other one.
-2. `docker compose -f compose.yaml restart gateway-1 gateway-2`. **Do not skip this**: a running gateway
+2. `docker compose -f compose.yaml restart gateway`. **Do not skip this**: a running gateway
    keeps trusting its cached keys for up to 10 minutes, and longer if it cannot reach identity.
 
 Every outstanding access token stops working. Apps get a 401, fetch a new token with their session and
-retry. Sessions are not affected. Restart one gateway at a time if identity is healthy; a restarted gateway
-that cannot reach identity answers 503.
+retry. Sessions are not affected. Check that identity is healthy first: a restarted gateway that cannot
+reach it answers 503.
 
 If it leaked through the database together with `BETTER_AUTH_SECRET`, rotate the secret first (below), and
 treat sessions as leaked too: `delete from session;` signs everyone out.
@@ -69,7 +69,7 @@ The next time, add the next version in front, `BETTER_AUTH_SECRETS=2:<newer>,1:<
 key, and once `keys status` shows only version 2, drop `1:<new>`. `BETTER_AUTH_SECRET` is not read for
 anything stored after the first rotation, but must stay set.
 
-If the secret has leaked, use `keys emergency` in step 3 (and restart the gateways).
+If the secret has leaked, use `keys emergency` in step 3 (and restart the gateway).
 
 ## AWS access keys
 
@@ -79,9 +79,8 @@ IAM allows two access keys per user, so the old one keeps working while the new 
 
 1. Create a second access key for the IAM user.
 2. Put it in `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` in `.env`.
-3. Recreate one container at a time, waiting for each to be up:
-   `docker compose -f compose.yaml up -d --no-deps gateway-1`, then `gateway-2`. A request in flight on a
-   stopping gateway can fail.
+3. Recreate the gateway: `docker compose -f compose.yaml up -d --no-deps gateway`. A request in flight on
+   the stopping one can fail; Caddy holds new ones for a few seconds.
 4. Send a request to each product through the gateway.
 5. Deactivate the old key. When nothing has broken, and IAM shows it unused, delete it.
 
