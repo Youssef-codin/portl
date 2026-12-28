@@ -1,6 +1,6 @@
 # Deploying
 
-From nothing to a running gateway: one Oracle server running the gateways, identity and Redpanda,
+From nothing to a running gateway: one Oracle server running the gateway, identity and Redpanda,
 Tailscale for admin access, a Neon database and a stub Lambda behind an IAM-authenticated function URL. The design is in [system-guide.html](system-guide.html).
 
 The cloud resources are Terraform, in [`infra/cloud/`](../infra/cloud/). `core` creates the Oracle network and
@@ -118,7 +118,7 @@ Go is widely reported to prevent reclaiming too, but it puts a hold of about $10
 **Watch Neon's free compute hours.** The project caps its compute at 0.25 CU and lets it sleep after 5 idle minutes.
 The plan allows 100 CU-hours a month, which at 0.25 CU is 400 hours, and a month is about 730. By arithmetic,
 not measurement: an idle stack wakes it every 15 minutes (the event relay), about 60 CU-hours a month; with
-steady traffic the gateways refetch signing keys every 10 minutes and logins add more, and a compute that
+steady traffic the gateway refetches signing keys every 10 minutes and logins add more, and a compute that
 never sleeps needs about 180. When the hours run out the database is suspended and **nobody can sign in or
 get a token**. Look at the usage page after the first week.
 
@@ -244,10 +244,9 @@ Then check by hand:
 - [ ] Rate limits see real addresses. Run this from your laptop; some answers must be 429. Then, within the
       same minute, load the URL from another network (a phone off Wi-Fi): it must still answer.
       `for i in $(seq 1 70); do curl -s -o /dev/null -w '%{http_code}\n' -H "X-Forwarded-For: 10.0.0.$i" https://api.example.com/.well-known/jwks.json; done | sort | uniq -c`
-- [ ] Both gateways serve: `docker compose logs gateway-1 gateway-2` shows requests in each.
 - [ ] No secrets in logs, so this prints `0`:
       `docker compose logs | grep -cE 'eyJ|AKIA|postgres(ql)?://'`
-- [ ] From outside, only 80, 443 and 9093 answer: `nmap -Pn -p 22,80,443,3000,3001,6379,9092,9093,9644,19092 <public IP>`.
+- [ ] From outside, only 80, 443 and 9093 answer: `nmap -Pn -p 22,80,443,3000,3001,9092,9093,9644,19092 <public IP>`.
 - [ ] 9093 refuses plaintext and trusts only Redpanda's CA: `openssl s_client -connect kafka.example.com:9093
       -CAfile redpanda-ca.crt -verify_return_error </dev/null` ends with `Verify return code: 0 (ok)`, and without
       `-CAfile` it does not.
@@ -287,7 +286,7 @@ Then, for each product:
 2. Add the product's function ARN to `product_function_arns` in `infra/cloud/core/terraform.tfvars`, then
    `plan` and `apply` in `core`. Do not edit `portl-invoke` in the console: the next apply would undo it. A function in **another AWS
    account** also needs the `add-permission` commands in the contract, run by its owner.
-3. Set `<NAME>_URL`, then `docker compose up -d gateway-1` and `gateway-2`.
+3. Set `<NAME>_URL`, then `docker compose up -d gateway`.
 
 **For a product that reads events:** set `REDPANDA_<NAME>_PASSWORD`, run
 `docker compose run --rm redpanda-setup`, and give the team the password, `kafka.example.com:9093` and
@@ -315,7 +314,8 @@ trusting it, since the CA is unchanged.
 ## Running it
 
 **Update** (in `~/portl`). One container at a time; a request in flight on a stopping one can fail, and
-`/auth` is briefly down while identity restarts.
+`/auth` is briefly down while identity restarts. There is one gateway, so while it restarts Caddy holds new
+requests for a few seconds, then answers 502 or 503. Its rate-limit counts start again from zero.
 
 ```sh
 git pull
@@ -323,9 +323,8 @@ docker compose build
 docker compose run --rm identity bun src/migrate.ts
 docker compose run --rm redpanda-setup
 docker compose up -d --no-deps identity
-docker compose up -d --no-deps gateway-1 && sleep 15
-docker compose up -d --no-deps gateway-2
-docker compose up -d                       # anything else whose settings changed
+docker compose up -d --no-deps gateway
+docker compose up -d --remove-orphans      # anything else that changed; removes services no longer in Compose
 ```
 
 After a change to `infra/Caddyfile`: `docker compose up -d --force-recreate caddy`.
@@ -335,8 +334,6 @@ migration. Migrations only add things.
 
 **Watch for:**
 
-- `rate limits are off` in a gateway's log: Redis is down or too slow, and nothing is limited. Redis has no
-  password and relies on not being published.
 - Unsent events: `select "eventId", type, attempts, "lastError" from outbox where "sentAt" is null;`.
   Nothing alerts on them. Sent ones, with names and emails, are deleted after 7 days.
 - A product falling behind: `rpk group describe <product>` in the `redpanda` container (with the admin login

@@ -1,9 +1,9 @@
 import { createApp } from './app.ts';
 import { loadConfig } from './config.ts';
-import { createRateLimiter, createRedis } from './limits.ts';
+import { createRateLimiter } from './limits.ts';
 
 const config = loadConfig();
-const app = createApp(config, createRateLimiter(createRedis(config.redisUrl)));
+const app = createApp(config, createRateLimiter());
 const server = Bun.serve({
     port: config.port,
     fetch: app.fetch,

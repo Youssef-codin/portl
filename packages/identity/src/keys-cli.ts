@@ -22,7 +22,7 @@ const commands: Record<string, () => Promise<string>> = {
     activate: async () => `Signing with ${await activateKey(pool)}. Wait 16 minutes, then retire.`,
     retire: async () => `Removed ${(await retireKeys(pool)).join(', ')}`,
     emergency: async () =>
-        `Signing with ${await replaceAllKeys(auth, pool)}; every other key is gone. Now restart the gateways.`,
+        `Signing with ${await replaceAllKeys(auth, pool)}; every other key is gone. Now restart the gateway.`,
 };
 
 try {

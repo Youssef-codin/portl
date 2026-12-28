@@ -1,4 +1,4 @@
-# Local development only. Production uses Neon and publishes no Redis port.
+# Local development only. Production uses Neon.
 # Values are fixed here so that real ones in .env are not used by a local stack.
 
 x-local-aws: &local-aws
@@ -12,16 +12,13 @@ x-local-redpanda: &local-redpanda
     REDPANDA_IDENTITY_PASSWORD: local-identity
     REDPANDA_STUB_PASSWORD: local-stub
 
-x-local-gateway: &local-gateway
-    environment:
-        <<: *local-aws
-        BETTER_AUTH_URL: https://${API_DOMAIN:-localhost}/auth
-        TOPR_URL: http://stub:3002
-        BLNDR_URL: http://stub:3002
-
 services:
-    gateway-1: *local-gateway
-    gateway-2: *local-gateway
+    gateway:
+        environment:
+            <<: *local-aws
+            BETTER_AUTH_URL: https://${API_DOMAIN:-localhost}/auth
+            TOPR_URL: http://stub:3002
+            BLNDR_URL: http://stub:3002
 
     identity:
         depends_on:
@@ -64,10 +61,6 @@ services:
 
     redpanda-setup:
         environment: *local-redpanda
-
-    redis:
-        ports:
-            - "127.0.0.1:6379:6379"
 
     postgres:
         image: postgres:17-alpine

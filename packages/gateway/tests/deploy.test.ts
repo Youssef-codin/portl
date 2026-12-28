@@ -28,9 +28,9 @@ describe('compose.yaml', () => {
         expect(command).toContain('redpanda.kafka_api_tls=[{"name":"public","enabled":true');
     });
 
-    test('gives AWS keys to the gateways only', () => {
+    test('gives AWS keys to the gateway only', () => {
         const holders = Object.keys(services).filter((name) => 'AWS_SECRET_ACCESS_KEY' in env(name));
-        expect(holders.sort()).toEqual(['gateway-1', 'gateway-2']);
+        expect(holders.sort()).toEqual(['gateway']);
     });
 
     test("gives identity's broker password to identity only, and the admin one to the broker", () => {
@@ -42,10 +42,9 @@ describe('compose.yaml', () => {
         expect(holders('REDPANDA_ADMIN_PASSWORD').sort()).toEqual(['redpanda', 'redpanda-setup']);
     });
 
-    test('gives a gateway no database or auth secret', () => {
+    test('gives the gateway no database or auth secret', () => {
         for (const name of ['DATABASE_URL', 'BETTER_AUTH_SECRET', 'BETTER_AUTH_SECRETS']) {
-            expect(env('gateway-1')).not.toHaveProperty(name);
-            expect(env('gateway-2')).not.toHaveProperty(name);
+            expect(env('gateway')).not.toHaveProperty(name);
         }
     });
 

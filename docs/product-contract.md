@@ -179,7 +179,7 @@ Their bodies are `{ "message": "..." }`. Your own statuses, including these same
 | `/blndr/*` | user id     | 120            |
 
 A new product also gets 120. Counting is in one-minute windows, so up to twice the limit can pass around a
-window boundary, and if Redis is down nothing is limited. Protect anything expensive yourself.
+window boundary, and the counts start again when the gateway restarts. Protect anything expensive yourself.
 
 ## Events
 
