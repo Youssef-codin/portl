@@ -23,3 +23,9 @@ variable "product_function_arns" {
   type        = list(string)
   default     = []
 }
+
+variable "event_subscriber_accounts" {
+  description = "Other AWS accounts whose products may subscribe to user events (docs/deploy.md, step 8)."
+  type        = list(string)
+  default     = []
+}

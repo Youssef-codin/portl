@@ -1,5 +1,5 @@
-import { Producer, stringSerializers } from '@platformatic/kafka';
-import { USER_EVENTS_TOPIC, type UserEvent } from '@portl/auth-contract';
+import { PublishBatchCommand, SNSClient } from '@aws-sdk/client-sns';
+import type { UserEvent } from '@portl/auth-contract';
 import { sql } from 'kysely';
 import type { Pool } from 'pg';
 import type { RelayConfig } from './config.ts';
@@ -12,7 +12,7 @@ export interface RelayTiming {
      * New events do not wait for it, because identity calls `wake`.
      */
     idleMs: number;
-    /** How long Redpanda has to acknowledge a batch. */
+    /** How long SNS has to acknowledge a batch. */
     publishTimeoutMs: number;
     retryBaseMs: number;
     retryMaxMs: number;
@@ -37,35 +37,62 @@ const DEFAULT_TIMING: RelayTiming = {
 
 const MIN_SLEEP_MS = 100;
 
+// SNS's limits for one PublishBatch. The size leaves room under 256 KiB for the ids.
+const MAX_BATCH_EVENTS = 10;
+const MAX_BATCH_BYTES = 250 * 1024;
+
 const msFromNow = (ms: number) => sql<Date>`now() + ${ms} * interval '1 millisecond'`;
 
 type Claimed = UserEvent & { attempts: number };
 
+interface Message {
+    eventId: string;
+    userId: string;
+    body: string;
+}
+
+function toMessage({ attempts: _, ...event }: Claimed): Message {
+    // SNS refuses characters that XML cannot hold. JSON already escapes the others.
+    const body = JSON.stringify(event).replace(/[\uFFFE\uFFFF]/g, (char) =>
+        char === '\uFFFE' ? '\\ufffe' : '\\uffff',
+    );
+    return { eventId: event.eventId, userId: event.userId, body };
+}
+
+/** A message over the size limit gets a batch of its own, so that it fails alone. */
+function toBatches(messages: Message[]): Message[][] {
+    const batches: Message[][] = [];
+    let bytes = 0;
+    for (const message of messages) {
+        const size = Buffer.byteLength(message.body);
+        const batch = batches.at(-1);
+        if (batch && batch.length < MAX_BATCH_EVENTS && bytes + size <= MAX_BATCH_BYTES) {
+            batch.push(message);
+            bytes += size;
+        } else {
+            batches.push([message]);
+            bytes = size;
+        }
+    }
+    return batches;
+}
+
 export function createRelay(pool: Pool, config: RelayConfig, timing: Partial<RelayTiming> = {}) {
     const t = { ...DEFAULT_TIMING, ...timing };
-    const topic = config.topic ?? USER_EVENTS_TOPIC;
     // A claimed event comes due again after this, in case the process dies while publishing it.
     const leaseMs = t.publishTimeoutMs * 2;
 
-    const producer = new Producer({
-        clientId: 'identity-relay',
-        bootstrapBrokers: config.brokers,
-        sasl: { mechanism: 'SCRAM-SHA-256', username: config.username, password: config.password },
-        serializers: stringSerializers,
-        // Spec: an event counts as sent only once Redpanda has it on disk.
-        acks: -1,
-        // Not idempotent: @platformatic/kafka 2.20 then waits forever on a broker it cannot reach. Order
-        // does not need it, since a user's next event is claimed only once this one is acknowledged, and
-        // a duplicate from a retried batch is allowed by the contract.
-        idempotent: false,
-        timeout: t.publishTimeoutMs,
+    const sns = new SNSClient({
+        region: config.region,
+        endpoint: config.endpoint,
+        credentials: { accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey },
         // Retried by the outbox instead, which survives a restart.
-        retries: 0,
+        maxAttempts: 1,
     });
 
     /**
      * Takes each user's oldest unsent event, if it is due, without holding a transaction open while it is
-     * published. A user's later events wait for it, so they reach Redpanda in order.
+     * published. A user's later events wait for it, so they reach SNS in order.
      */
     const claim = (): Promise<Claimed[]> =>
         db(pool)
@@ -110,20 +137,30 @@ export function createRelay(pool: Pool, config: RelayConfig, timing: Partial<Rel
             ])
             .execute();
 
-    /** Returns why it failed, or nothing once Redpanda has acknowledged every event. */
-    async function publish(events: Claimed[]): Promise<string | undefined> {
+    /** Adds each event that SNS did not acknowledge to `failures`, with the reason. */
+    async function publish(batch: Message[], failures: Map<string, string>): Promise<void> {
         try {
-            await producer.send({
-                messages: events.map(({ attempts: _, ...event }) => ({
-                    topic,
-                    key: event.userId,
-                    value: JSON.stringify(event),
-                })),
-            });
-            return undefined;
+            const { Successful = [], Failed = [] } = await sns.send(
+                new PublishBatchCommand({
+                    TopicArn: config.topicArn,
+                    PublishBatchRequestEntries: batch.map(({ eventId, userId, body }) => ({
+                        Id: eventId,
+                        Message: body,
+                        MessageGroupId: userId,
+                        MessageDeduplicationId: eventId,
+                    })),
+                }),
+                { abortSignal: AbortSignal.timeout(t.publishTimeoutMs) },
+            );
+            const sent = new Set(Successful.map((entry) => entry.Id));
+            const codes = new Map(Failed.map((entry) => [entry.Id, entry.Code]));
+            for (const { eventId } of batch) {
+                if (!sent.has(eventId)) failures.set(eventId, codes.get(eventId) ?? 'NotAcknowledged');
+            }
         } catch (error) {
-            // The name and code only: a message can quote the records.
-            return describeError(error).split('\n')[0];
+            // The name and code only: a message can quote the events.
+            const reason = describeError(error).split('\n')[0] as string;
+            for (const { eventId } of batch) failures.set(eventId, reason);
         }
     }
 
@@ -131,28 +168,31 @@ export function createRelay(pool: Pool, config: RelayConfig, timing: Partial<Rel
     async function publishDue(): Promise<number> {
         const due = await claim();
         if (due.length === 0) return 0;
-        const ids = due.map((event) => event.eventId);
-        const failure = await publish(due);
-        if (failure === undefined) {
+        const failures = new Map<string, string>();
+        await Promise.all(toBatches(due.map(toMessage)).map((batch) => publish(batch, failures)));
+
+        const sent = due.map((event) => event.eventId).filter((eventId) => !failures.has(eventId));
+        if (sent.length > 0) {
             await db(pool)
                 .updateTable('outbox')
                 .set({ sentAt: sql<Date>`now()`, lastError: null })
-                .where('eventId', 'in', ids)
+                .where('eventId', 'in', sent)
                 .execute();
-            return due.length;
         }
-        console.error(`[identity] publishing ${due.length} event(s) failed: ${failure}`);
         // Doubles with each failed attempt, up to retryMaxMs. There is no last attempt.
         const delayMs = sql<number>`least(${t.retryBaseMs} * 2 ^ (attempts - 1), ${t.retryMaxMs})`;
-        await db(pool)
-            .updateTable('outbox')
-            .set({
-                nextAttemptAt: sql<Date>`now() + ${delayMs} * interval '1 millisecond'`,
-                lastError: failure,
-            })
-            .where('eventId', 'in', ids)
-            .where('sentAt', 'is', null)
-            .execute();
+        for (const [reason, failed] of Map.groupBy(failures.keys(), (id) => failures.get(id) as string)) {
+            console.error(`[identity] publishing ${failed.length} event(s) failed: ${reason}`);
+            await db(pool)
+                .updateTable('outbox')
+                .set({
+                    nextAttemptAt: sql<Date>`now() + ${delayMs} * interval '1 millisecond'`,
+                    lastError: reason,
+                })
+                .where('eventId', 'in', failed)
+                .where('sentAt', 'is', null)
+                .execute();
+        }
         return due.length;
     }
 
@@ -229,7 +269,7 @@ export function createRelay(pool: Pool, config: RelayConfig, timing: Partial<Rel
             stopped = true;
             wake();
             await loop;
-            await producer.close();
+            sns.destroy();
         },
     };
 }

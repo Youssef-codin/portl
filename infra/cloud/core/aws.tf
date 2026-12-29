@@ -1,4 +1,4 @@
-# The stub product, reached through its IAM-auth function URL and, from ../events, its event source mapping.
+# The stub product, reached through its IAM-auth function URL. Its events are in events.tf.
 
 data "archive_file" "stub" {
   type = "zip"
@@ -25,24 +25,6 @@ resource "aws_iam_role" "stub" {
 resource "aws_iam_role_policy_attachment" "stub_logs" {
   role       = aws_iam_role.stub.name
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
-}
-
-# The event source mapping reads its broker login and CA as the function's role.
-data "aws_iam_policy_document" "stub_broker_secrets" {
-  statement {
-    actions = ["secretsmanager:GetSecretValue"]
-    # Secrets Manager adds a random suffix to each name.
-    resources = [
-      "arn:aws:secretsmanager:${var.aws_region}:*:secret:portl/redpanda/stub-login-*",
-      "arn:aws:secretsmanager:${var.aws_region}:*:secret:portl/redpanda/ca-*",
-    ]
-  }
-}
-
-resource "aws_iam_role_policy" "stub_broker_secrets" {
-  name   = "broker-secrets"
-  role   = aws_iam_role.stub.id
-  policy = data.aws_iam_policy_document.stub_broker_secrets.json
 }
 
 resource "aws_lambda_function" "stub" {

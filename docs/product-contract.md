@@ -5,7 +5,7 @@ product receives and what it must do. It describes what the gateway and identity
 [system-guide.html](system-guide.html).
 
 A product is an HTTPS service on a Lambda function URL. Users reach it only through the gateway, and
-identity tells it about users with events on Redpanda. The gateway checks who the user is. **What that user may do in
+identity tells it about users with events, through SNS and SQS. The gateway checks who the user is. **What that user may do in
 your product is yours to decide.**
 
 ## You must
@@ -17,8 +17,8 @@ your product is yours to decide.**
 5. Never handle passwords, sessions or access tokens. Do not ask your clients to send them in a body,
    query string or header of your own.
 6. Do your own authorisation. Reaching you does not mean the user was approved for anything.
-7. If you take events: give your Lambda an event source mapping that reads them as your own consumer group,
-   throw from your handler if you could not store them, and accept repeats.
+7. If you take events: give your Lambda a queue of its own that is subscribed to them, report the ones you
+   could not store, and accept repeats.
 
 ## Setting up
 
@@ -55,8 +55,8 @@ broad IAM policy. Any of them can set `X-User-Id` to anyone.
 
 A new product is a change on our side: its name in `PRODUCTS` (`packages/auth-contract`), its prefix in
 `packages/gateway/src/routes.ts`, `<NAME>_URL` in the environment and in `compose.yaml`, invoke permission
-in the gateway's IAM policy, and a redeploy of the gateway and identity. To read events, also a broker user
-(`infra/redpanda/setup.sh` and `REDPANDA_<NAME>_PASSWORD`).
+in the gateway's IAM policy, and a redeploy of the gateway and identity. To read events from another AWS
+account, that account's id in `event_subscriber_accounts` too.
 
 ## Requests
 
@@ -189,24 +189,27 @@ These are the only two types. Through today's API only the name can change.
 **Every product that reads events gets every user's events**, whether or not that user has opened the
 product. Events carry names and emails: handle them as personal data.
 
-Your Lambda does not connect to the broker. You create an **event source mapping for self-managed Kafka**
-on it, and AWS reads the topic for you and invokes your function with batches of records.
+They are published to an **SNS FIFO topic**, `identity-user-events.fifo`. You make an SQS queue, subscribe it to
+the topic, and give your Lambda an event source mapping that reads the queue.
 
-| What              | Value                                                                              |
-| ----------------- | ---------------------------------------------------------------------------------- |
-| Bootstrap servers | Redpanda, speaking the Kafka protocol over TLS. Ask the operator for the address.  |
-| Authentication    | `SASL_SCRAM_256_AUTH`. The user is your product's name; ask for its password.      |
-| Secret            | That user and password in AWS Secrets Manager, readable by the function's role.    |
-| Topic             | `identity.user-events`                                                             |
-| Consumer group    | Your product's name. It is the only group your user may join.                      |
-| Starting position | `TRIM_HORIZON`, the oldest event the topic still has.                              |
+| What                 | Value                                                                              |
+| -------------------- | ---------------------------------------------------------------------------------- |
+| Topic                | Ask the operator for its ARN. Use the topic's region for your queue and function.  |
+| Queue                | FIFO, with a visibility timeout of six times your function's.                      |
+| Queue policy         | `sqs:SendMessage` for `sns.amazonaws.com`, only when `aws:SourceArn` is the topic. |
+| Dead-letter queue    | FIFO, for messages that fail `maxReceiveCount` times.                              |
+| Subscription         | Protocol `sqs`, with **raw message delivery** on.                                  |
+| Event source mapping | With `ReportBatchItemFailures`. The function's role needs to read the queue.       |
 
-Your user may read the topic and nothing else. Only identity may publish to it, so every event on it came
-from identity. AWS invokes your function with `eventSource: "SelfManagedKafka"` and the records grouped by
-`<topic>-<partition>`, each `value` base64-encoded. `createEventsHandler` in `packages/stub-product` is a
-short example. A function that also has a function URL tells the two apart by `eventSource`.
+`infra/cloud/core/events.tf` does all of this for the stub, to copy from. If you are in another AWS account, the
+operator must allow it to subscribe first. Only identity may publish to the topic, so every event from it came
+from identity.
 
-Each record's key is the `userId`, and its value is the event as JSON:
+AWS invokes your function with `Records`, each with `eventSource: "aws:sqs"`. `createEventsHandler` in
+`packages/stub-product` is a short example. A function that also has a function URL tells the two apart by
+`Records`.
+
+Each record's `body` is the event as JSON:
 
 ```json
 {
@@ -233,14 +236,18 @@ events were introduced has a `user.created` with the values they had at that poi
 
 ### Delivery
 
-- **Return only once the batch is stored.** If your handler throws, AWS invokes it again with the same batch,
-  and your group's offsets move on only after a batch succeeds.
+- **Report what you could not store.** Return its `messageId` in `batchItemFailures`, with every later message
+  of the same user (`attributes.MessageGroupId`) in the batch, or that user's events get out of order. AWS
+  delivers those again after the visibility timeout. If your handler throws, the whole batch comes again.
+- A message that keeps failing holds up only its own user. After `maxReceiveCount` tries it goes to your
+  dead-letter queue and that user's next event is delivered, so set the count high (the most is 1,000) and
+  watch that queue.
 - Delivery is **at least once**: skip an `eventId` you have already handled. Ideally record it in the same
   transaction that applies the event.
-- **One user's events arrive in order**: a `user.updated` never comes before that user's `user.created`.
-  Different users' events can interleave in any order.
-- A new consumer group starts from the oldest event the topic still has. Events are kept for **7 days**, so
-  users older than that reach you only through their requests.
+- **One user's events arrive in order**: a `user.updated` never comes before that user's `user.created`,
+  unless you gave up on that one as above. Different users' events can interleave in any order.
+- **A new queue starts empty**: it gets the events published after it was subscribed. The operator can publish
+  the last **7 days** again, to every product. Users older than that reach you only through their requests.
 - Events are normally published right after the change. It is not guaranteed: do not assume the event has
   arrived when the user's first request does. Handle an `X-User-Id` you have not seen.
 
@@ -248,7 +255,7 @@ events were introduced has a `user.created` with the values they had at that poi
 
 The [Compose stack](../README.md#the-whole-stack-in-compose) runs everything with a stub product
 (`packages/stub-product`) behind both prefixes. It answers each request with what it received, so you can
-see your requests as your product would, and logs the events it reads as the `stub` group, calling its batch handler as an event source mapping would. It checks signatures as `AWS_IAM` auth would. It is a stand-in:
+see your requests as your product would, and logs the events it gets, calling its batch handler as an event source mapping would. It checks signatures as `AWS_IAM` auth would. It is a stand-in:
 **nothing here has been run against a real Lambda function URL yet.** Statements about Lambda itself (the
 permissions, the event and result formats) come from AWS's documentation and Lambda's behaviour as we
 understand it.

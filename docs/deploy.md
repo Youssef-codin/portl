@@ -1,11 +1,12 @@
 # Deploying
 
-From nothing to a running gateway: one Oracle server running the gateway, identity and Redpanda,
-Tailscale for admin access, a Neon database and a stub Lambda behind an IAM-authenticated function URL. The design is in [system-guide.html](system-guide.html).
+From nothing to a running gateway: one Oracle server running the gateway and identity,
+Tailscale for admin access, a Neon database, and on AWS the topic for user events and a stub
+Lambda behind an IAM-authenticated function URL. The design is in [system-guide.html](system-guide.html).
 
 The cloud resources are Terraform, in [`infra/cloud/`](../infra/cloud/). `core` creates the Oracle network and
-server, its Tailscale key, the Neon project, and on AWS the stub Lambda and the gateway's IAM
-user. `events` adds the stub's event source mapping once the server runs. What runs on the server is Compose,
+server, its Tailscale key, the Neon project, and on AWS the stub Lambda, the events topic, the
+stub's queue, and an IAM user each for the gateway and identity. What runs on the server is Compose,
 set up by hand.
 
 **These steps have not been run against Oracle, Tailscale, Neon or AWS.** The Compose stack and
@@ -17,7 +18,7 @@ the figures here were looked up in late November 2026, so check them again. Fix 
 You need:
 
 - Accounts for Oracle Cloud, Tailscale, Neon and AWS.
-- A domain you can add DNS records to. Below it is `example.com`, with `api.` and `kafka.` names.
+- A domain you can add DNS records to. Below it is `example.com`, with an `api.` name.
 - On your laptop: the repo after `bun install`, Terraform 1.10 or later, `jq`, Tailscale, the AWS CLI signed in
   as an admin of the account, and an SSH key pair.
 - The code merged to `main`.
@@ -85,7 +86,7 @@ terraform plan -out=plan                            # read it first
 terraform apply plan
 ```
 
-It prints `server_public_ip`, `stub_url` and `gateway_user`.
+It prints `server_public_ip`, `stub_url`, `gateway_user`, `identity_user` and `events_topic_arn`.
 
 - **"Out of host capacity"** means no free Arm machine is available right now. If your region has more than
   one availability domain, set `availability_domain = 1` (or 2) in `terraform.tfvars`. Otherwise try again later, with a fresh
@@ -104,16 +105,16 @@ It prints `server_public_ip`, `stub_url` and `gateway_user`.
   ignores it.
 - The server is `VM.Standard.A1.Flex` with **2 OCPUs and 12 GB**, the whole Always Free Arm allowance, on
   Ubuntu 24.04 with a 50 GB boot volume and a reserved public IP.
-- The security list lets in only TCP 80, 443 and 9093. **There is no public SSH.** On first boot the server
+- The security list lets in only TCP 80 and 443. **There is no public SSH.** On first boot the server
   installs Docker and joins your tailnet as `portl` ([`server-init.sh.tftpl`](../infra/cloud/core/server-init.sh.tftpl)); it
   takes a few minutes.
 - Terraform ignores later changes to the image and the first-boot script, so an apply never replaces the
   server. The server, its address and the database have `prevent_destroy`: a plan that would delete them fails.
 
 **Oracle may reclaim an idle Always Free instance:** over 7 days, CPU, network and memory all under 20%
-(95th percentile for CPU). At low traffic, CPU and network will be under, so memory must not be: Redpanda
-is given 3 GB for that, and 20% of 12 GB is 2.4 GB. Check it in step 7. Upgrading the account to Pay As You
-Go is widely reported to prevent reclaiming too, but it puts a hold of about $100 on your card.
+(95th percentile for CPU). At low traffic all three will be: nothing here
+uses the 2.4 GB that is 20% of 12 GB. Upgrading the account to Pay As You Go is widely reported to prevent
+reclaiming, but it puts a hold of about $100 on your card.
 
 **Watch Neon's free compute hours.** The project caps its compute at 0.25 CU and lets it sleep after 5 idle minutes.
 The plan allows 100 CU-hours a month, which at 0.25 CU is 400 hours, and a month is about 730. By arithmetic,
@@ -126,9 +127,8 @@ Check that the function URL refuses an unsigned request: `curl -i <stub_url>` mu
 
 ## 3. DNS
 
-Add **A records** for `api.example.com` and `kafka.example.com` pointing at `server_public_ip`. Do it before
-starting Caddy, which needs the first to get a certificate. AWS connects to Redpanda by the second, and its
-certificate is made for that name.
+Add an **A record** for `api.example.com` pointing at `server_public_ip`. Do it before starting Caddy, which
+needs it to get a certificate.
 
 **Do not add an AAAA record.** The Compose network has no IPv6, so as far as we know Caddy would see every
 IPv6 client as one Docker address, and they would all share one rate limit. Not tested. Set up IPv6 in
@@ -153,11 +153,13 @@ Neon's console, project `portl`, **Connect**, copy it with **connection pooling 
 `-pooler`), and replace everything after `?` with `sslmode=verify-full`, which checks the server's
 certificate.
 
-The gateway's AWS key is made by hand, so its secret never enters Terraform's state. Make it when you are ready to
-paste it, since it is shown once, and do not save the output to a file:
+The two AWS keys are made by hand, so their secrets never enter Terraform's state. Make each when you are ready
+to paste it, since it is shown once, and do not save the output to a file:
 
 ```sh
-aws iam create-access-key --user-name portl-gateway   # on your laptop
+# On your laptop.
+aws iam create-access-key --user-name portl-gateway    # AWS_*: may invoke the products
+aws iam create-access-key --user-name portl-identity   # EVENTS_AWS_*: may publish user events
 ```
 
 On the server:
@@ -166,7 +168,6 @@ On the server:
 git clone https://github.com/Youssef-codin/portl.git && cd portl
 cp infra/production.env.example .env && chmod 600 .env
 openssl rand -base64 32   # BETTER_AUTH_SECRET
-openssl rand -hex 24      # once for each REDPANDA_*_PASSWORD
 nano .env
 ```
 
@@ -174,16 +175,13 @@ nano .env
 | -------------------------------------------- | -------------------------------------------------- |
 | `API_DOMAIN`                                 | `api.example.com`                                  |
 | `BETTER_AUTH_URL`                            | `https://api.example.com/auth`, with no final `/`  |
-| `KAFKA_PUBLIC_HOST`                          | `kafka.example.com`                                |
 | `DATABASE_URL`                               | from Neon, as above                                |
 | `BETTER_AUTH_SECRET`                         | the value just generated; keep a copy elsewhere    |
 | `AWS_REGION`                                 | the region you deployed to                         |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | `portl-gateway`'s key                              |
 | `TOPR_URL`, `BLNDR_URL`                      | both `stub_url` until products exist               |
-| `REDPANDA_ADMIN_PASSWORD`                    | generated; set before the broker's first start     |
-| `REDPANDA_IDENTITY_PASSWORD`                 | generated                                          |
-| `REDPANDA_STUB_PASSWORD`                     | generated; also goes to Terraform in step 6        |
-| `REDPANDA_TOPR_PASSWORD`, `..._BLNDR_...`    | empty until that product reads events (step 8)     |
+| `EVENTS_TOPIC_ARN`                           | `events_topic_arn`                                 |
+| `EVENTS_AWS_ACCESS_KEY_ID`, `..._SECRET_...` | `portl-identity`'s key, never the gateway's        |
 | `TRUSTED_ORIGINS`, `GOOGLE_*`                | empty unless needed (step 9)                       |
 
 ## 5. Start it
@@ -195,34 +193,19 @@ no `postgres` and no `stub`.
 ```sh
 docker compose build
 docker compose run --rm identity bun src/migrate.ts   # creates the tables; safe to repeat
-docker compose run --rm redpanda-tls > redpanda-ca.crt   # Redpanda's CA and certificate; safe to repeat
-docker compose run --rm redpanda-setup                # broker users, topic and ACLs; safe to repeat
 docker compose up -d
 docker compose ps
 docker compose logs -f   # Ctrl+C to stop following
 ```
 
-The `-f compose.yaml` that [key-rotation.md](key-rotation.md) spells out does the same as that line. Expect identity to say `publishing user events to redpanda:9092`, and Caddy to
+The `-f compose.yaml` that [key-rotation.md](key-rotation.md) spells out does the same as that line. Expect identity to say `publishing user events to` and the topic's ARN, and Caddy to
 report that it obtained a certificate. Containers restart by themselves after a reboot.
 
 ## 6. The stub's events
 
-Once the stack runs, give Terraform what only the server has, in `events`. That adds the stub's event source
-mapping, which reads `identity.user-events` as group `stub` over Redpanda's TLS listener:
-
-```sh
-# On your laptop, from the repo's root. redpanda-ca.crt is printed by redpanda-tls in step 5; it is public.
-scp ubuntu@portl:portl/redpanda-ca.crt .
-cd infra/cloud/events
-cp terraform.tfvars.example terraform.tfvars        # region, kafka.example.com, the CA's path
-read -rs TF_VAR_redpanda_stub_password && export TF_VAR_redpanda_stub_password   # paste REDPANDA_STUB_PASSWORD
-terraform init -backend-config=../backend.hcl
-terraform plan -out=plan
-terraform apply plan
-```
-
-Then, in the AWS console, the stub function's trigger should show the mapping as **Enabled** with no
-"last processing result" error. An error about SASL or the certificate points at the password or the CA.
+Terraform made these in step 2: the stub's queue, `portl-stub-events.fifo`, subscribed to the topic, and its event
+source mapping. In the AWS console, the stub function's trigger should show as **Enabled**. The checks below
+send it its first event.
 
 ## 7. Check it
 
@@ -241,18 +224,13 @@ Then check by hand:
 
 - [ ] Events were published. In Neon's SQL editor, `select type, "sentAt", attempts, "lastError" from
       outbox;` shows `sentAt` set for the smoke test's user.
+- [ ] The stub got them: `aws logs tail /aws/lambda/portl-stub --since 10m` shows `user.created`.
 - [ ] Rate limits see real addresses. Run this from your laptop; some answers must be 429. Then, within the
       same minute, load the URL from another network (a phone off Wi-Fi): it must still answer.
       `for i in $(seq 1 70); do curl -s -o /dev/null -w '%{http_code}\n' -H "X-Forwarded-For: 10.0.0.$i" https://api.example.com/.well-known/jwks.json; done | sort | uniq -c`
 - [ ] No secrets in logs, so this prints `0`:
       `docker compose logs | grep -cE 'eyJ|AKIA|postgres(ql)?://'`
-- [ ] From outside, only 80, 443 and 9093 answer: `nmap -Pn -p 22,80,443,3000,3001,9092,9093,9644,19092 <public IP>`.
-- [ ] 9093 refuses plaintext and trusts only Redpanda's CA: `openssl s_client -connect kafka.example.com:9093
-      -CAfile redpanda-ca.crt -verify_return_error </dev/null` ends with `Verify return code: 0 (ok)`, and without
-      `-CAfile` it does not.
-- [ ] The server does not look idle to Oracle: `free -m` on the server shows over 2,400 MB used, and after a
-      day the instance's memory graph in Oracle's console (**Metrics**) stays over 20%. If it does not,
-      Redpanda has not touched the memory it was given; raise another service's use or upgrade the account.
+- [ ] From outside, only 80 and 443 answer: `nmap -Pn -p 22,80,443,3000,3001 <public IP>`.
 - [ ] After `sudo reboot`, everything comes back.
 
 Then update [product-contract.md](product-contract.md): check its statements about Lambda (permissions,
@@ -268,17 +246,6 @@ delete from "user" where email like 'smoke-%@example.com';
 delete from outbox where email like 'smoke-%@example.com';
 ```
 
-The topic still has their events for 7 days, and a product's new consumer group would read them. If no real
-user has signed up yet, empty it too:
-
-```sh
-docker compose exec -e RPK_PASS redpanda rpk topic delete identity.user-events \
-    -X user=admin -X sasl.mechanism=SCRAM-SHA-256
-docker compose run --rm redpanda-setup
-```
-
-(`-e RPK_PASS` passes the admin password from your shell; `read -rs RPK_PASS && export RPK_PASS` first.)
-
 Then, for each product:
 
 1. Give its team [product-contract.md](product-contract.md) and the ARN of the gateway's user
@@ -288,20 +255,9 @@ Then, for each product:
    account** also needs the `add-permission` commands in the contract, run by its owner.
 3. Set `<NAME>_URL`, then `docker compose up -d gateway`.
 
-**For a product that reads events:** set `REDPANDA_<NAME>_PASSWORD`, run
-`docker compose run --rm redpanda-setup`, and give the team the password, `kafka.example.com:9093` and
-`redpanda-ca.crt` for their event source mapping. The CA certificate is public; its key stays in the
-`redpanda_tls` volume.
-
-**The certificate lasts 825 days**, and `redpanda-tls` prints its end date. To renew:
-
-```sh
-docker compose run --rm --entrypoint rm redpanda-tls /etc/redpanda/tls/server.crt
-docker compose run --rm redpanda-tls > redpanda-ca.crt   # a new certificate from the same CA
-docker compose restart redpanda
-```
- Products keep
-trusting it, since the CA is unchanged.
+**For a product that reads events:** give the team `events_topic_arn`; they make the queue. If it is in another
+AWS account, add that account's id to `event_subscriber_accounts` and apply first. Its queue starts empty: to
+send it the last 7 days, publish them again (**Publishing again**, below).
 
 ## 9. Optional: web apps and Google login
 
@@ -321,7 +277,6 @@ requests for a few seconds, then answers 502 or 503. Its rate-limit counts start
 git pull
 docker compose build
 docker compose run --rm identity bun src/migrate.ts
-docker compose run --rm redpanda-setup
 docker compose up -d --no-deps identity
 docker compose up -d --no-deps gateway
 docker compose up -d --remove-orphans      # anything else that changed; removes services no longer in Compose
@@ -336,21 +291,21 @@ migration. Migrations only add things.
 
 - Unsent events: `select "eventId", type, attempts, "lastError" from outbox where "sentAt" is null;`.
   Nothing alerts on them. Sent ones, with names and emails, are deleted after 7 days.
-- A product falling behind: `rpk group describe <product>` in the `redpanda` container (with the admin login
-  as above) shows its lag.
+- A product falling behind: its queue's `ApproximateAgeOfOldestMessage` in CloudWatch, and anything in its
+  dead-letter queue (`portl-stub-events-failed.fifo` for the stub).
 - Neon's compute hours (step 2), the AWS bill, and the disk (`df -h`; `docker image prune` after updates).
 - Security updates: `sudo apt update && sudo apt upgrade`. Newer base images:
   `docker compose build --pull && docker compose pull`, then update as above.
 
-**Backups:** the data is in Neon; check how far back your plan can restore. Redpanda's is on the server's
-disk only: losing it loses events no product has read yet. Identity's last 7 days can be published again,
-and products skip the `eventId`s they have handled. Keep identity stopped until the outbox is reset: started
-earlier, it publishes the unsent events first, and a user's `user.updated` can then land before their
-`user.created`.
+**Backups:** the data is in Neon; check how far back your plan can restore.
+
+**Publishing again:** identity's last 7 days of events can be sent again, to every product at once. Products skip
+the `eventId`s they have handled. SNS drops a repeat within 5 minutes of the first. Keep identity stopped until
+the outbox is reset: started earlier, it publishes the unsent events first, and a user's `user.updated` can then
+land before their `user.created`.
 
 ```sh
 docker compose stop identity
-docker compose run --rm redpanda-setup
 # In Neon's SQL editor: update outbox set "sentAt" = null, attempts = 0, "nextAttemptAt" = now();
 docker compose up -d identity
 ```

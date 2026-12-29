@@ -9,17 +9,16 @@ import {
     spyOn,
     test,
 } from 'bun:test';
-import { USER_EVENTS_TOPIC, type UserEvent } from '@portl/auth-contract';
-import { consumeUserEvents } from '@portl/stub-product';
+import type { UserEvent } from '@portl/auth-contract';
+import type { RelayConfig } from '../src/config.ts';
 import { createRelay, type Relay, type RelayTiming } from '../src/relay.ts';
+import { startEvents } from './events.ts';
 import { createHarness, type Harness, PASSWORD } from './harness.ts';
-import { createTopic, login, tryPublish } from './kafka.ts';
 
 setDefaultTimeout(20_000);
 
 let identity: Harness;
-// One per test: a new consumer group reads a topic from the start.
-let topic: string;
+let sns: ReturnType<typeof startEvents>;
 let running: Relay | undefined;
 const closers: (() => Promise<void>)[] = [];
 const logs: string[] = [];
@@ -34,9 +33,8 @@ beforeEach(async () => {
     logs.length = 0;
     spy = spyOn(console, 'error').mockImplementation((...args) => logs.push(args.join(' ')));
     await identity.pool.query('truncate outbox');
-    const created = await createTopic();
-    topic = created.topic;
-    closers.push(created.drop);
+    sns = startEvents();
+    closers.push(sns.stop);
 });
 afterEach(async () => {
     for (const close of closers.splice(0).reverse()) await close();
@@ -45,10 +43,10 @@ afterEach(async () => {
 });
 
 // Long sleeps and delays, so that nothing happens unless a test asks for it.
-function startRelay(timing: Partial<RelayTiming> = {}, brokers = login('admin').brokers) {
+function startRelay(timing: Partial<RelayTiming> = {}, config: Partial<RelayConfig> = {}) {
     const relay = createRelay(
         identity.pool,
-        { ...login('admin'), brokers, topic },
+        { ...sns.relay, ...config },
         { idleMs: 60_000, retryBaseMs: 60_000, retryMaxMs: 60_000, publishTimeoutMs: 2_000, ...timing },
     );
     closers.push(() => relay.stop());
@@ -57,14 +55,12 @@ function startRelay(timing: Partial<RelayTiming> = {}, brokers = login('admin').
     return relay;
 }
 
-/** The stub, reading the test topic as a new consumer group. */
-async function readEvents() {
+/** The events a product receives from now on. */
+function readEvents() {
     const received: UserEvent[] = [];
-    const groupId = `portl-test-${crypto.randomUUID()}`;
-    const consumer = await consumeUserEvents({ ...login('admin'), groupId, topic }, (event) => {
+    sns.subscribe((event) => {
         received.push(event);
     });
-    closers.push(() => consumer.close());
     return received;
 }
 
@@ -101,8 +97,8 @@ async function outbox(): Promise<Row[]> {
 }
 
 describe('publishing', () => {
-    test('publishes a new user at once, keyed by user, and marks it sent', async () => {
-        const received = await readEvents();
+    test('publishes a new user at once and marks it sent', async () => {
+        const received = readEvents();
         startRelay();
         const address = email();
         const { userId } = await identity.startSession('sign-up', address);
@@ -122,7 +118,7 @@ describe('publishing', () => {
     });
 
     test("keeps one user's events in order", async () => {
-        const received = await readEvents();
+        const received = readEvents();
         const session = await identity.startSession('sign-up', email());
         for (const name of ['b', 'c', 'd']) {
             await identity.call('/auth/update-user', { headers: session.headers, body: { name } });
@@ -141,7 +137,7 @@ describe('publishing', () => {
             [userId],
         );
         const other = await identity.startSession('sign-up', email());
-        const received = await readEvents();
+        const received = readEvents();
         startRelay();
 
         await eventually(() => expect(received.map((event) => event.userId)).toEqual([other.userId]));
@@ -150,10 +146,74 @@ describe('publishing', () => {
     });
 });
 
-describe('when Redpanda does not acknowledge', () => {
+describe('batches', () => {
+    const insert = (count: number, username: string) =>
+        identity.pool.query(
+            `insert into outbox (type, "userId", email, username)
+            select 'user.created', 'usr_batch' || n, 'x', $2 from generate_series(1, $1::int) n`,
+            [count, username],
+        );
+
+    test('sends at most ten events in one request', async () => {
+        await insert(25, 'x');
+        const received = readEvents();
+        startRelay();
+
+        await eventually(() => expect(received).toHaveLength(25));
+        expect(sns.requests).toHaveLength(3);
+    });
+
+    test('keeps a request under the size SNS takes', async () => {
+        await insert(3, 'x'.repeat(100 * 1024));
+        const received = readEvents();
+        startRelay();
+
+        await eventually(() => expect(received).toHaveLength(3));
+        expect(sns.requests).toHaveLength(2);
+    });
+
+    test('escapes what SNS would refuse', async () => {
+        const username = 'a\u0001\uFFFE\uFFFF<b>&\n';
+        await insert(1, username);
+        const bodies: string[] = [];
+        sns.refuseWith((body) => {
+            bodies.push(body);
+            return undefined;
+        });
+        const received = readEvents();
+        startRelay();
+
+        await eventually(() => expect(received[0]?.username).toBe(username));
+        expect(new URLSearchParams(bodies[0]).toString()).not.toMatch(/%EF%BF%B[EF]|%01/);
+    });
+
+    test('marks only the acknowledged events of a batch as sent', async () => {
+        await insert(2, 'x');
+        sns.refuseWith((body) => {
+            const id = (n: number) =>
+                new URLSearchParams(body).get(`PublishBatchRequestEntries.member.${n}.Id`);
+            return new Response(
+                `<PublishBatchResponse xmlns="http://sns.amazonaws.com/doc/2010-03-31/"><PublishBatchResult>
+                <Successful><member><Id>${id(1)}</Id><MessageId>1</MessageId></member></Successful>
+                <Failed><member><Id>${id(2)}</Id><Code>InternalError</Code><SenderFault>false</SenderFault></member></Failed>
+                </PublishBatchResult></PublishBatchResponse>`,
+                { headers: { 'content-type': 'text/xml' } },
+            );
+        });
+        startRelay();
+
+        await eventually(async () => {
+            const rows = await outbox();
+            expect(rows.map((row) => row.sent).sort()).toEqual([false, true]);
+            expect(rows.find((row) => !row.sent)?.lastError).toBe('InternalError');
+        });
+    });
+});
+
+describe('when SNS does not acknowledge', () => {
     test('keeps the event, backs off, and logs neither email nor password', async () => {
         // Nothing listens on port 1.
-        startRelay({ retryBaseMs: 30_000 }, ['127.0.0.1:1']);
+        startRelay({ retryBaseMs: 30_000 }, { endpoint: 'http://127.0.0.1:1' });
         const address = email();
         await identity.startSession('sign-up', address);
 
@@ -168,15 +228,35 @@ describe('when Redpanda does not acknowledge', () => {
         expect(logs.join('\n')).toContain('publishing 1 event(s) failed');
         expect(logs.join('\n')).not.toContain(address);
         expect(logs.join('\n')).not.toContain(PASSWORD);
-        expect(logs.join('\n')).not.toContain(login('admin').password);
+        expect(logs.join('\n')).not.toContain(sns.relay.secretAccessKey);
     });
 
-    test('publishes it once the broker is back', async () => {
+    test('gives up on a request that gets no answer', async () => {
+        const silent = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Promise(() => {}) });
+        closers.push(() => silent.stop(true));
+        await identity.startSession('sign-up', email());
+        startRelay({ publishTimeoutMs: 200 }, { endpoint: `http://127.0.0.1:${silent.port}` });
+
+        await eventually(async () => expect((await outbox())[0]?.lastError).toBeString(), 3_000);
+    });
+
+    test('keeps the event when the key is refused', async () => {
+        await identity.startSession('sign-up', email());
+        const received = readEvents();
+        startRelay({}, { secretAccessKey: 'wrong' });
+
+        await eventually(async () =>
+            expect(await outbox()).toMatchObject([{ sent: false, lastError: 'SignatureDoesNotMatch' }]),
+        );
+        expect(received).toHaveLength(0);
+    });
+
+    test('publishes it once SNS is back', async () => {
         await identity.startSession('sign-up', email());
         await identity.pool.query(
             `update outbox set attempts = 3, "lastError" = 'Error', "nextAttemptAt" = now() - interval '1 second'`,
         );
-        const received = await readEvents();
+        const received = readEvents();
         startRelay();
 
         await eventually(() => expect(received).toHaveLength(1));
@@ -199,35 +279,5 @@ describe('pruning', () => {
         startRelay({ keepSentMs: 7 * 24 * 60 * 60_000 });
 
         await eventually(async () => expect((await outbox()).map((row) => row.sent)).toEqual([true, false]));
-    });
-});
-
-describe('broker permissions', () => {
-    test('a product cannot publish user events', async () => {
-        for (const idempotent of [true, false]) {
-            const error = await tryPublish('stub', USER_EVENTS_TOPIC, idempotent);
-            expect(error).toBeInstanceOf(Error);
-            expect(Bun.inspect(error)).toMatch(/AUTHORIZATION_FAILED|authoriz/i);
-        }
-    });
-
-    test('identity can publish only to its own topic', async () => {
-        const error = await tryPublish('identity', topic, false);
-        expect(Bun.inspect(error)).toMatch(/AUTHORIZATION_FAILED|authoriz/i);
-    });
-
-    test('a product cannot read as another product’s group', async () => {
-        const attempt = consumeUserEvents({ ...login('stub'), groupId: 'topr' }, () => {});
-        const outcome = await Promise.race([
-            attempt.then(
-                async (consumer) => {
-                    await consumer.close();
-                    return 'joined';
-                },
-                (error: Error) => Bun.inspect(error),
-            ),
-            Bun.sleep(8_000).then(() => 'timeout'),
-        ]);
-        expect(outcome).toMatch(/GROUP_AUTHORIZATION_FAILED|authoriz/i);
     });
 });

@@ -1,8 +1,4 @@
-# A public subnet that lets in only Caddy and Redpanda's TLS listener. SSH is over Tailscale.
-
-locals {
-  kafka_port = 9093
-}
+# A public subnet that lets in only Caddy. SSH is over Tailscale.
 
 resource "oci_core_vcn" "main" {
   compartment_id = var.compartment_id
@@ -34,7 +30,7 @@ resource "oci_core_security_list" "firewall" {
   display_name   = "portl"
 
   dynamic "ingress_security_rules" {
-    for_each = [80, 443, local.kafka_port]
+    for_each = [80, 443]
     content {
       protocol = "6"
       source   = "0.0.0.0/0"

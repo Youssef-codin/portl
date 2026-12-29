@@ -1,5 +1,6 @@
 <!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <title>topr + Blndr Gateway</title>
+<meta name="claude:search" content="System design guide for an API gateway and shared identity service in front of two products, topr and Blndr. Opens with an architecture diagram of a server and AWS, showing user requests in blue and user events through SNS and SQS in orange. Then covers the request journey, tokens, sign-in pages, product contract, rate limits, security, events and build order.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
@@ -64,8 +65,8 @@ nav.toc { display: flex; flex-wrap: wrap; gap: 0.4rem 0.5rem; margin-top: 1.5rem
 nav.toc a { font-size: 0.85rem; text-decoration: none; color: var(--fg); border: 1px solid var(--line); background: var(--surface); padding: 0.25rem 0.65rem; border-radius: 999px; }
 nav.toc a:hover, nav.toc a:focus-visible { border-color: var(--accent); color: var(--accent); }
 a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.map { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 1rem; overflow-x: auto; margin: 1.5rem 0 0.5rem; }
-.map svg { display: block; width: 100%; min-width: 620px; height: auto; }
+.map { --wide: min(1120px, 100vw - 32px); width: var(--wide); margin: 1.5rem 0 0.75rem calc((100% - var(--wide)) / 2); overflow-x: auto; }
+.map svg { display: block; width: 100%; min-width: 720px; height: auto; }
 .caption { font-size: 0.85rem; color: var(--muted); margin-bottom: 1.5rem; }
 .table-wrap { overflow-x: auto; margin: 0 0 1.25rem; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
 table { border-collapse: collapse; width: 100%; font-size: 0.92rem; }
@@ -93,17 +94,32 @@ td:first-child { font-weight: 500; white-space: nowrap; }
 .label { font-family: var(--f-mono); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin-bottom: 0.35rem; }
 footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--line); font-size: 0.85rem; color: var(--muted); }
 /* svg */
-.s-box { fill: var(--surface); stroke: var(--line); stroke-width: 1.25; }
-.s-hot { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2; }
-.s-vps { fill: var(--vps); stroke: var(--line); }
-.s-aws { fill: var(--aws); stroke: var(--aws-line); }
-.s-edge { stroke: var(--muted); stroke-width: 1.3; fill: none; }
-.s-dash { stroke-dasharray: 5 4; }
-.s-arrow { fill: var(--muted); }
-.t-name { fill: var(--fg); font-family: var(--f-display); font-weight: 600; font-size: 14px; }
-.t-sub { fill: var(--muted); font-family: var(--f-body); font-size: 11.5px; }
-.t-zone { fill: var(--muted); font-family: var(--f-mono); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; }
-.t-edge { fill: var(--muted); font-family: var(--f-mono); font-size: 10.5px; }
+.map { --evt: #c2540a; --evt-soft: #ffe9d6; --hot: #0b6e8a; --hot-ink: #ffffff; --topic: #c2540a; --topic-ink: #ffffff; }
+.s-box { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; }
+.s-client { fill: var(--fg); }
+.s-hot { fill: var(--hot); }
+.s-topic { fill: var(--topic); }
+.s-evt { fill: var(--evt-soft); stroke: var(--evt); stroke-width: 1.5; }
+.s-vps { fill: var(--accent-soft); }
+.s-aws { fill: var(--aws); }
+.e-req { stroke: var(--accent); stroke-width: 2.25; fill: none; stroke-linejoin: round; }
+.e-evt { stroke: var(--evt); stroke-width: 2.25; fill: none; stroke-dasharray: 6 5; }
+.e-tick { stroke: var(--evt); stroke-width: 4; stroke-linecap: round; }
+.m-req { fill: var(--accent); }
+.m-evt { fill: var(--evt); }
+.map text { font-family: var(--f-body); font-size: 14px; fill: var(--muted); }
+.map .t-zone, .map .t-name, .map .t-hot, .map .t-topic, .map .t-client { font-family: var(--f-display); font-weight: 600; font-size: 17px; fill: var(--fg); }
+.map .t-zone { fill: var(--muted); font-size: 16px; }
+.map .t-hot { font-size: 20px; }
+.map .t-client { fill: var(--bg); }
+.map .t-hot, .map .t-hotsub { fill: var(--hot-ink); }
+.map .t-topic, .map .t-topicsub { fill: var(--topic-ink); }
+.map .t-edge { fill: var(--accent); font-size: 13px; font-weight: 500; }
+.map .t-evt { fill: var(--evt); font-size: 13px; font-weight: 500; }
+:root[data-theme="dark"] .map { --evt: #ff9d57; --evt-soft: #3a2415; --hot: #4fc0dc; --hot-ink: #07222b; --topic: #ff9d57; --topic-ink: #2b1304; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .map { --evt: #ff9d57; --evt-soft: #3a2415; --hot: #4fc0dc; --hot-ink: #07222b; --topic: #ff9d57; --topic-ink: #2b1304; }
+}
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
 </style>
 
@@ -132,67 +148,83 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
 
 <section id="map">
   <h2>The map</h2>
-  <p class="prose">Everything a user touches goes through the Oracle VM. The products run on AWS Lambda, and AWS refuses any request the gateway didn't sign. Identity's events go through Redpanda on the VM, and AWS reads them from there for each product.</p>
+  <p class="prose">Everything a user touches goes through one server. The products run on AWS Lambda, and AWS refuses any request the gateway didn't sign. Identity publishes its events to SNS, which puts a copy in each product's SQS queue.</p>
   <div class="map">
-    <svg viewBox="0 0 760 548" role="img" aria-label="Clients reach Caddy on the Oracle VM, which passes requests to the gateway. The gateway sends login traffic to identity and SigV4-signed product traffic to the topr and Blndr Lambdas on AWS. Identity stores its data in Neon and publishes user events to Redpanda on the VM, which AWS reads to invoke the products.">
+    <svg viewBox="0 0 1000 700" role="img" aria-label="Web apps reach Caddy on the server, which passes requests to the gateway. The gateway sends sign-in traffic to identity, and signed product traffic to the topr and Blndr Lambdas on AWS. Identity stores its data in Neon and publishes user events to an SNS topic, which copies each one into an SQS queue for each product. Each queue invokes its product's Lambda.">
       <defs>
-        <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="s-arrow"/></marker>
+        <marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="m-req"/></marker>
+        <marker id="ae" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="m-evt"/></marker>
       </defs>
-      <rect x="16" y="88" width="392" height="372" rx="10" class="s-vps"/>
-      <text x="32" y="110" class="t-zone">Oracle VM · 2 OCPUs / 12 GB</text>
-      <rect x="452" y="88" width="292" height="372" rx="10" class="s-aws"/>
-      <text x="468" y="110" class="t-zone">AWS · the products</text>
 
-      <rect x="102" y="20" width="220" height="44" rx="8" class="s-box"/>
-      <text x="212" y="47" text-anchor="middle" class="t-name">Web apps</text>
-      <path d="M212 64V126" class="s-edge" marker-end="url(#ar)"/>
-      <text x="220" y="84" class="t-edge">HTTPS + token</text>
+      <rect x="20" y="112" width="400" height="448" rx="18" class="s-vps"/>
+      <text x="44" y="142" class="t-zone">Your server</text>
+      <rect x="520" y="112" width="460" height="448" rx="18" class="s-aws"/>
+      <text x="544" y="142" class="t-zone">AWS</text>
 
-      <rect x="40" y="128" width="344" height="48" rx="8" class="s-box"/>
-      <text x="56" y="150" class="t-name">Caddy</text>
-      <text x="56" y="166" class="t-sub">HTTPS certificates, passes requests to the gateway</text>
+      <rect x="110" y="20" width="220" height="52" rx="26" class="s-client"/>
+      <text x="220" y="51" text-anchor="middle" class="t-client">Web apps</text>
+      <path d="M220 72V158" class="e-req" marker-end="url(#ar)"/>
+      <text x="232" y="98" class="t-edge">HTTPS + token</text>
 
-      <path d="M212 176V206" class="s-edge" marker-end="url(#ar)"/>
+      <rect x="44" y="160" width="352" height="64" rx="12" class="s-box"/>
+      <text x="64" y="187" class="t-name">Caddy</text>
+      <text x="64" y="207" class="t-sub">HTTPS certificates, the only public door</text>
+      <path d="M220 224V262" class="e-req" marker-end="url(#ar)"/>
 
-      <rect x="40" y="208" width="344" height="64" rx="8" class="s-hot"/>
-      <text x="56" y="232" class="t-name">Gateway</text>
-      <text x="56" y="250" class="t-sub">Hono · checks tokens, signs requests</text>
-      <text x="56" y="264" class="t-sub">Rate limits, counted in its memory</text>
+      <rect x="44" y="264" width="352" height="96" rx="12" class="s-hot"/>
+      <text x="64" y="296" class="t-hot">Gateway</text>
+      <text x="64" y="319" class="t-hotsub">Checks tokens, limits requests,</text>
+      <text x="64" y="337" class="t-hotsub">signs calls to AWS</text>
+      <path d="M220 360V438" class="e-req" marker-end="url(#ar)"/>
+      <text x="232" y="404" class="t-edge">/auth, /account</text>
 
-      <rect x="40" y="304" width="344" height="60" rx="8" class="s-box"/>
-      <text x="56" y="326" class="t-name">Identity (Better Auth)</text>
-      <text x="56" y="342" class="t-sub">Sign-up, login, sessions, tokens, public keys</text>
-      <text x="56" y="356" class="t-sub">Outbox relay publishes user events</text>
-      <path d="M40 240H28V332H38" class="s-edge" marker-end="url(#ar)"/>
-      <text x="24" y="296" class="t-edge" transform="rotate(-90 24 296)">/auth/*</text>
+      <rect x="44" y="440" width="352" height="96" rx="12" class="s-box"/>
+      <text x="64" y="472" class="t-name">Identity</text>
+      <text x="64" y="495" class="t-sub">Sign-up, sign-in, sessions, tokens</text>
+      <text x="64" y="513" class="t-sub">Relay publishes user events from the outbox</text>
+      <path d="M220 536V618" class="e-req" marker-end="url(#ar)"/>
+      <text x="232" y="594" class="t-edge">SQL</text>
 
-      <path d="M384 226H466" class="s-edge" marker-end="url(#ar)"/>
-      <text x="390" y="218" class="t-edge">/pay/*</text>
-      <path d="M384 256H426V338H466" class="s-edge" marker-end="url(#ar)"/>
-      <text x="432" y="300" class="t-edge">/blndr/*</text>
-      <text x="390" y="196" class="t-edge">SigV4-signed</text>
+      <rect x="44" y="620" width="352" height="60" rx="12" class="s-box"/>
+      <text x="64" y="646" class="t-name">Neon Postgres</text>
+      <text x="64" y="665" class="t-sub">Users, sessions, event outbox</text>
 
-      <rect x="468" y="200" width="260" height="56" rx="8" class="s-box"/>
-      <text x="484" y="223" class="t-name">topr</text>
-      <text x="484" y="241" class="t-sub">Lambda · function URL, AWS_IAM auth</text>
-      <rect x="468" y="312" width="260" height="56" rx="8" class="s-box"/>
-      <text x="484" y="335" class="t-name">Blndr</text>
-      <text x="484" y="353" class="t-sub">Lambda · function URL, AWS_IAM auth</text>
+      <path d="M396 326H542" class="e-req" marker-end="url(#ar)"/>
+      <text x="430" y="317" class="t-edge">/pay, signed</text>
+      <path d="M396 286H470V184H858V262" class="e-req" marker-end="url(#ar)"/>
+      <text x="620" y="175" class="t-edge">/blndr, signed</text>
 
-      <path d="M302 364V386" class="s-edge s-dash" marker-end="url(#ar)"/>
-      <rect x="220" y="388" width="164" height="56" rx="8" class="s-box"/>
-      <text x="236" y="411" class="t-name">Redpanda</text>
-      <text x="236" y="429" class="t-sub">identity.user-events</text>
-      <path d="M384 416H596V370" class="s-edge s-dash" marker-end="url(#ar)"/>
-      <text x="462" y="408" class="t-edge">AWS polls, invokes</text>
+      <rect x="544" y="264" width="196" height="96" rx="12" class="s-box"/>
+      <text x="564" y="296" class="t-name">topr</text>
+      <text x="564" y="319" class="t-sub">Lambda</text>
+      <text x="564" y="337" class="t-sub">Signed requests only</text>
+      <rect x="760" y="264" width="196" height="96" rx="12" class="s-box"/>
+      <text x="780" y="296" class="t-name">Blndr</text>
+      <text x="780" y="319" class="t-sub">Lambda</text>
+      <text x="780" y="337" class="t-sub">Signed requests only</text>
 
-      <rect x="40" y="484" width="344" height="48" rx="8" class="s-box"/>
-      <text x="56" y="506" class="t-name">Neon Postgres</text>
-      <text x="56" y="522" class="t-sub">Identity's database: users, sessions, outbox</text>
-      <path d="M122 364V482" class="s-edge" marker-end="url(#ar)"/>
+      <path d="M642 398V362" class="e-evt" marker-end="url(#ae)"/>
+      <path d="M858 398V362" class="e-evt" marker-end="url(#ae)"/>
+      <text x="654" y="385" class="t-evt">invokes</text>
+      <text x="870" y="385" class="t-evt">invokes</text>
+      <rect x="544" y="398" width="196" height="44" rx="12" class="s-evt"/>
+      <text x="564" y="425" class="t-name">SQS queue</text>
+      <path d="M690 410V430M702 410V430M714 410V430" class="e-tick"/>
+      <rect x="760" y="398" width="196" height="44" rx="12" class="s-evt"/>
+      <text x="780" y="425" class="t-name">SQS queue</text>
+      <path d="M906 410V430M918 410V430M930 410V430" class="e-tick"/>
+
+      <path d="M642 476V444" class="e-evt" marker-end="url(#ae)"/>
+      <path d="M858 476V444" class="e-evt" marker-end="url(#ae)"/>
+      <text x="750" y="465" text-anchor="middle" class="t-evt">a copy to each</text>
+      <rect x="544" y="476" width="412" height="60" rx="12" class="s-topic"/>
+      <text x="564" y="502" class="t-topic">SNS topic</text>
+      <text x="564" y="521" class="t-topicsub">identity-user-events.fifo</text>
+      <path d="M396 506H542" class="e-evt" marker-end="url(#ae)"/>
+      <text x="430" y="497" class="t-evt">user events</text>
     </svg>
   </div>
-  <p class="caption">Solid arrows carry user requests. Dashed lines are events. AWS reads the topic for every product that subscribes and invokes its Lambda; one arrow is drawn to keep the map readable.</p>
+  <p class="caption">Blue arrows carry user requests. Orange dashed arrows carry user events. If a Lambda is down, its events wait in its own queue and the other product is not affected.</p>
 </section>
 
 <section id="journey">
@@ -218,8 +250,8 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
     <div class="piece"><h3>Gateway <span class="where vps">VPS</span></h3><p>Hono. Checks tokens, enforces rate limits, signs requests to AWS. One instance, because the rate-limit counters are in its memory. Knows nothing about what the products do.</p></div>
     <div class="piece"><h3>Identity <span class="where vps">VPS</span></h3><p>Hono + Better Auth. Owns every account and session, serves portl's sign-in pages, issues access tokens, publishes its public keys. Its own container, capped at one CPU core.</p></div>
     <div class="piece"><h3>Neon <span class="where cloud">Neon</span></h3><p>Identity's Postgres database: users, sessions and the event outbox.</p></div>
-    <div class="piece"><h3>Redpanda <span class="where vps">VPS</span></h3><p>A single Kafka-compatible broker. Carries identity's user events to the products, and any events the products want to share. AWS reads it for each product, so its Kafka port is public, behind TLS and SASL. Redpanda Console is its UI, reachable over Tailscale only.</p></div>
-    <div class="piece"><h3>The products <span class="where aws">AWS</span></h3><p>topr and Blndr, as Lambdas. Upstreams the gateway forwards to, and targets of an event source mapping that reads Redpanda for them. They build against the contract below.</p></div>
+    <div class="piece"><h3>SNS + SQS <span class="where aws">AWS</span></h3><p>Carry identity's user events to the products. One FIFO topic, and a FIFO queue for each product, so one that is down catches up later without holding up the others.</p></div>
+    <div class="piece"><h3>The products <span class="where aws">AWS</span></h3><p>topr and Blndr, as Lambdas. Upstreams the gateway forwards to, and targets of an event source mapping that reads their queue. They build against the contract below.</p></div>
   </div>
 </section>
 
@@ -313,7 +345,7 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
         <li><code>X-Email-Verified</code>: <code>true</code> or <code>false</code></li>
         <li><code>X-Request-Id</code>: for tracing</li>
         <li>The path with its prefix removed</li>
-        <li><code>user.created</code> and <code>user.updated</code> events from <code>identity.user-events</code>, if it subscribes, as Lambda invocations in batches</li>
+        <li><code>user.created</code> and <code>user.updated</code> events, if it subscribes, in batches from its own SQS queue</li>
       </ul>
     </div>
     <div class="piece">
@@ -321,7 +353,7 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
       <ul>
         <li>Expose its function URL with <code>AWS_IAM</code> auth only</li>
         <li>Grant invoke to the gateway's AWS identity</li>
-        <li>Read events through its own event source mapping, as its own consumer group, with its own broker credentials</li>
+        <li>Read events through its own event source mapping, from its own queue, subscribed to identity's topic</li>
         <li>Never handle passwords, sessions or access tokens</li>
         <li>Send users to portl to sign in, sign up and sign out, and never show a login form of its own</li>
         <li>Serve its web app from a subdomain of the API's domain</li>
@@ -330,9 +362,9 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
     </div>
   </div>
   <h3>How events reach a Lambda</h3>
-  <p class="prose">A Lambda can't hold a broker connection, so it doesn't read Redpanda itself. Each product has an event source mapping for self-managed Kafka: AWS joins the product's consumer group with the product's broker login, polls the topic, and invokes the Lambda with a batch of records. If the Lambda throws, AWS retries the batch, so a failing product holds up only its own group. AWS keeps the broker login in Secrets Manager, about $0.40 a month per product.</p>
+  <p class="prose">Each product has an SQS queue subscribed to identity's SNS topic, and an event source mapping: AWS polls the queue and invokes the Lambda with a batch of messages. The Lambda reports the ones it couldn't store, and AWS delivers those again. Both are FIFO with the user id as the message group, so one user's events stay in order, and a failing event holds up only that user in that product.</p>
   <h3>Adding a product</h3>
-  <p class="prose">One route entry in the gateway, one audience value in identity, its web origin, broker credentials with read access to the topics it needs, an event source mapping, and the product follows the contract. Nothing else changes.</p>
+  <p class="prose">One route entry in the gateway, one audience value in identity, its web origin, a queue subscribed to the events with an event source mapping, and the product follows the contract. Nothing else changes.</p>
 </section>
 
 <section id="limits">
@@ -356,8 +388,8 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
   <h2>How it's locked down</h2>
   <div class="two">
     <div class="piece"><div class="label">The products</div><h3>IAM auth on function URLs</h3><p>The URLs are public, but AWS rejects any request not signed by the gateway's AWS identity, which may invoke those URLs and nothing else. Locked down by identity, not by network.</p></div>
-    <div class="piece"><div class="label">The events</div><h3>TLS, SASL and ACLs on Redpanda</h3><p>The Kafka port AWS reads from is public, so it takes only TLS, and every client authenticates. Only identity's relay may write to <code>identity.user-events</code>; products may only read it, each as its own group. A product can never publish a fake <code>user.created</code>.</p></div>
-    <div class="piece"><div class="label">The VPS</div><h3>Tailscale for admin access</h3><p>SSH, Redpanda Console and other admin tools are reachable only over your private Tailscale network. The only public ports are Caddy's 80 and 443, and Redpanda's TLS Kafka port.</p></div>
+    <div class="piece"><div class="label">The events</div><h3>IAM on the topic</h3><p>Only identity's IAM user may publish to <code>identity-user-events.fifo</code>, and it may do nothing else; the topic's policy refuses everyone else, whatever their own permissions say. Each queue takes messages from that topic only. A product can never publish a fake <code>user.created</code>.</p></div>
+    <div class="piece"><div class="label">The VPS</div><h3>Tailscale for admin access</h3><p>SSH and other admin tools are reachable only over your private Tailscale network. The only public ports are Caddy's 80 and 443.</p></div>
   </div>
   <div class="note"><strong>The key that matters most:</strong> the gateway's AWS credentials can call the products as any user. Keep them in the VPS environment, never in the repo, with a least-privilege policy, and rotate them.</div>
   <h3>Rules that must always hold</h3>
@@ -377,9 +409,9 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
   <p class="prose">Identity tells products about users with <code>user.created</code> and <code>user.updated</code> events, using the outbox pattern:</p>
   <ol class="journey">
     <li><div><strong>Write the event with the change</strong><br>The same database transaction that creates or updates the user writes a row to an <code>outbox</code> table. Both happen or neither does.</div></li>
-    <li><div><strong>The relay publishes it</strong><br>A small loop next to identity reads unsent rows and publishes each one once to the <code>identity.user-events</code> topic, keyed by user id so one user's events stay in order.</div></li>
-    <li><div><strong>Retry until it lands</strong><br>No acknowledgement from Redpanda, try again with backoff. Once it's acknowledged, mark the row sent. Sent rows are kept for 7 days so they can be replayed.</div></li>
-    <li><div><strong>Each product reads at its own pace</strong><br>Every product is its own consumer group, read by its own event source mapping. A product that's failing is retried from where it stopped; the others aren't affected.</div></li>
+    <li><div><strong>The relay publishes it</strong><br>A small loop next to identity reads unsent rows and publishes each one once to the <code>identity-user-events.fifo</code> topic, grouped by user id so one user's events stay in order.</div></li>
+    <li><div><strong>Retry until it lands</strong><br>No acknowledgement from SNS, try again with backoff. Once it's acknowledged, mark the row sent. Sent rows are kept for 7 days so they can be replayed.</div></li>
+    <li><div><strong>Each product reads at its own pace</strong><br>Every product has its own queue, read by its own event source mapping. A failing event is retried and holds up only that user's events in that product; the others aren't affected.</div></li>
   </ol>
 <pre><code>{
   "eventId": "evt_01JD8Q4",
@@ -389,8 +421,8 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
   "username": "sara",
   "occurredAt": "2026-11-28T20:31:00Z"
 }</code></pre>
-  <p class="prose">Delivery is at least once, so the same <code>eventId</code> can arrive twice. That's part of the contract. The outbox stays even with a broker: it's what makes the user and its event one transaction, so neither exists without the other.</p>
-  <p class="prose">Redpanda runs as a single node, so a lost disk loses events not yet read. Identity's events can be replayed from the outbox; other topics can't.</p>
+  <p class="prose">Delivery is at least once, so the same <code>eventId</code> can arrive twice. That's part of the contract. The outbox stays even with SNS: it's what makes the user and its event one transaction, so neither exists without the other.</p>
+  <p class="prose">SNS and SQS keep no history: a message is gone once handled, and a new product's queue starts empty. The last 7 days can be published again from the outbox.</p>
 </section>
 
 <section id="vps">
@@ -402,11 +434,9 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
       <tr><td>Caddy</td><td>~50 MB</td><td>Light</td></tr>
       <tr><td>Gateway</td><td>~100 MB</td><td>Grows with traffic</td></tr>
       <tr><td>Identity + relay</td><td>~200 MB</td><td>Heavy on login: capped at 1 core</td></tr>
-      <tr><td>Redpanda</td><td>3 GB (<code>--memory 3G</code>), more than it needs</td><td>One core, shared (<code>--smp 1 --overprovisioned</code>)</td></tr>
-      <tr><td>Redpanda Console</td><td>~100 MB</td><td>Light</td></tr>
     </tbody>
   </table></div>
-  <p class="prose">Redpanda gets 3 GB so the server never looks idle: Oracle reclaims an Always Free instance whose CPU, network and memory all stay under 20% for a week, and 20% of 12 GB is 2.4 GB. Memory is never the problem. CPU is: password hashing is slow on purpose, so a burst of logins eats cores. The cap stops logins from starving the gateway. Hitting the 2-core ceiling in a load test is expected, and finding where it is counts as a result.</p>
+  <p class="prose">Everything fits in about 350 MB, so a much smaller server would do. On this one, Oracle may reclaim an Always Free instance whose CPU, network and memory all stay under 20% for a week. Memory is never the problem. CPU is: password hashing is slow on purpose, so a burst of logins eats cores. The cap stops logins from starving the gateway. Hitting the 2-core ceiling in a load test is expected, and finding where it is counts as a result.</p>
 </section>
 
 <section id="why">
@@ -417,8 +447,7 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
       <tr><td>Kong / Tyk</td><td>Big for four routes. Signing requests to Lambda would need a custom plugin, and some JWT features are paid.</td></tr>
       <tr><td>AWS API Gateway</td><td>Billed per request, so every stress test costs money. Good production swap later.</td></tr>
       <tr><td>KrakenD</td><td>Light and fast, but unclear support for signing requests to Lambda.</td></tr>
-      <tr><td>SNS / SQS for events</td><td>Made for Lambda and nearly free, but Blndr runs Redpanda for its own events anyway, so identity's events share it and products use one kind of event source.</td></tr>
-      <tr><td>Apache Kafka</td><td>Same API, but a JVM that wants more memory and CPU than a 2-core box spares. Redpanda is one binary and runs well as a single node. Code written for one works on the other.</td></tr>
+      <tr><td>Kafka / Redpanda for events</td><td>Keeps a log that can be replayed, but needs gigabytes of memory, a disk and a public port on our server, for a few events per sign-up. We ran Redpanda first; it was the only reason for a big server. SNS and SQS cost next to nothing at this size.</td></tr>
       <tr><td>Redis pub/sub, Postgres <code>NOTIFY</code></td><td>Fire and forget: a subscriber that's down misses the event for good.</td></tr>
       <tr><td>POSTing events to each product</td><td>Each product needs an events route the gateway must keep clients away from, and the relay has to track delivery per product.</td></tr>
       <tr><td>Upstash</td><td>Billed per command; a 10-minute test can pass the free month. Counters in the gateway's memory are free and closer.</td></tr>
@@ -441,7 +470,7 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
     <li><strong>Test the gateway's paths:</strong> a login storm, token refreshes, rejected tokens, and authenticated traffic from many users.</li>
     <li><strong>Record every run:</strong> requests per second, p95 latency added by the gateway, error rate, and rate-limit rejections.</li>
     <li><strong>Watch the AWS bill.</strong> Traffic that passes the gateway invokes Lambdas, which are billed per request. Set a budget alert before the first big run, or point load tests at a stub upstream.</li>
-    <li><strong>Things to look for:</strong> where the 2 cores saturate, whether limits hold under load, how identity copes with a login spike, consumer lag during a sign-up burst, and JWKS refetches.</li>
+    <li><strong>Things to look for:</strong> where the 2 cores saturate, whether limits hold under load, how identity copes with a login spike, queue age during a sign-up burst, and JWKS refetches.</li>
   </ul>
 </section>
 
@@ -449,10 +478,9 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
   <h2>Production upgrade path</h2>
   <p class="prose">Every choice above fits a free budget. With real money, here's what changes, and none of it changes the product contract:</p>
   <ul class="prose">
-    <li><strong>Go fully private:</strong> gateway and broker inside AWS, products in a VPC, nothing reachable from the internet except the front door.</li>
+    <li><strong>Go fully private:</strong> gateway and identity inside AWS, products in a VPC, nothing reachable from the internet except the front door.</li>
     <li><strong>Swap the gateway</strong> for AWS API Gateway (HTTP API) with its JWT authorizer.</li>
     <li><strong>More than one machine</strong> for the gateway, so one server going down isn't an outage. The rate-limit counters then move to a shared store.</li>
-    <li><strong>A three-node Redpanda cluster</strong>, so events survive losing a node.</li>
     <li><strong>Replace long-lived AWS keys</strong> with certificate-based IAM Roles Anywhere.</li>
     <li><strong>Private database access</strong> for identity instead of Neon over the public internet.</li>
   </ul>
@@ -465,7 +493,7 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
     <li><div><strong>Identity</strong><br>Better Auth with email and password, sessions, the JWT plugin and its public keys, a Neon database, and the shared <code>auth-contract</code> package.</div></li>
     <li><div><strong>Gateway</strong><br>Routing, token checks, header rewriting, signing to the stub Lambda, request ids.</div></li>
     <li><div><strong>Rate limits</strong><br>Counters in the gateway's memory, one gateway behind Caddy, first k6 baseline.</div></li>
-    <li><div><strong>Events</strong><br>Outbox, Redpanda with SASL and ACLs, the relay publishing to <code>identity.user-events</code>, and the stub Lambda's handler for the batches an event source mapping sends. Locally, a small poller reads the topic as the stub's group and calls that handler the way AWS would.</div></li>
+    <li><div><strong>Events</strong><br>Outbox, the SNS topic with a queue for the stub, the relay publishing to <code>identity-user-events.fifo</code>, and the stub Lambda's handler for the batches an event source mapping sends. Locally, the stub takes identity's SNS calls itself and calls that handler the way AWS would.</div></li>
     <li><div><strong>Publish the contract</strong><br>Write down the headers, event shapes and rules above so the products can build against them.</div></li>
     <li><div><strong>portl's pages</strong><br>Sign-in, sign-up, "Continue as" and sign-out in identity, the <code>return_to</code> checks, CORS for product origins and the page-load limit in the gateway. Then the product contract changes: products send users to portl instead of calling sign-in themselves.</div></li>
     <li><div><strong>Hardening</strong><br>Key rotation drills, session cleanup, dashboards, Google login, sending email with the password-reset and verification pages, the full load test.</div></li>
@@ -473,7 +501,7 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
 </section>
 
 <footer>
-  Sources for prices and limits: <a href="https://docs.oracle.com/iaas/Content/FreeTier/resourceref.htm">Oracle Always Free</a>, <a href="https://aws.amazon.com/api-gateway/pricing/">AWS API Gateway pricing</a>, <a href="https://upstash.com/pricing/redis">Upstash pricing</a>, <a href="https://better-auth.com/docs/plugins">Better Auth plugins</a>, <a href="https://docs.redpanda.com/">Redpanda docs</a>. Checked November 2026; free tiers change, so recheck before relying on them. Events moved to Redpanda in December 2026; the products stay on Lambda and read it through event source mappings. Rate limits moved from Redis to the gateway's memory, and from two gateways to one, in December 2026.
+  Sources for prices and limits: <a href="https://docs.oracle.com/iaas/Content/FreeTier/resourceref.htm">Oracle Always Free</a>, <a href="https://aws.amazon.com/api-gateway/pricing/">AWS API Gateway pricing</a>, <a href="https://upstash.com/pricing/redis">Upstash pricing</a>, <a href="https://better-auth.com/docs/plugins">Better Auth plugins</a>, <a href="https://aws.amazon.com/sqs/pricing/">AWS SQS pricing</a>. Checked November 2026; free tiers change, so recheck before relying on them. Events moved from Redpanda to SNS and SQS in December 2026. Rate limits moved from Redis to the gateway's memory, and from two gateways to one, in December 2026.
 </footer>
 </div>
 

@@ -11,27 +11,25 @@ Setting up a server is in [docs/deploy.md](docs/deploy.md), and its cloud resour
 bun install
 cp .env.example .env
 # set BETTER_AUTH_SECRET in .env
-docker compose up -d --wait postgres redpanda
-docker compose run --rm redpanda-setup   # broker users, topic and ACLs; safe to repeat
+docker compose up -d --wait postgres
 bun run identity:migrate   # again after pulling: it is safe to repeat
 bun run identity:dev   # :3001
-bun run stub:dev       # :3002, in another terminal
+bun run stub:dev       # :3002, and :3003 for events, in another terminal
 bun run gateway:dev    # :3000, in another terminal
 bun lint && bun typecheck && bun run test
 ```
 
-Local Postgres listens on port 5433 and Redpanda on 19092. The tests create and drop their own databases and
-`portl.test.*` topics; set `TEST_DATABASE_URL` or `TEST_KAFKA_BROKERS` to use other servers.
+Local Postgres listens on port 5433. The tests create and drop their own databases; set `TEST_DATABASE_URL`
+to use another server.
 
 ## The whole stack in Compose
 
-Caddy, the gateway, identity (capped at one CPU), Redpanda, and locally Postgres and the stub. Needs
+Caddy, the gateway, identity (capped at one CPU), and locally Postgres and the stub. Needs
 `BETTER_AUTH_SECRET` in `.env` and ports 80 and 443 free.
 
 ```sh
 docker compose build
 docker compose run --rm identity bun src/migrate.ts
-docker compose run --rm redpanda-setup
 docker compose up -d
 curl -k https://localhost/.well-known/jwks.json   # Caddy's certificate for localhost is self-signed
 ```
@@ -129,8 +127,8 @@ same body as above. Google's own tokens are not stored.
 Database triggers write a `user.created` or `user.updated` row to `outbox` in the same transaction as the
 change to the user. `user.updated` means the email or name changed; `username` in the event is the name.
 
-A relay inside identity publishes each event to the Redpanda topic `identity.user-events`, keyed by user
-id, with `UserEvent` from `auth-contract` as JSON:
+A relay inside identity publishes each event to the SNS FIFO topic `identity-user-events.fifo`, grouped by
+user id, with `UserEvent` from `auth-contract` as JSON:
 
 ```json
 {
@@ -143,18 +141,15 @@ id, with `UserEvent` from `auth-contract` as JSON:
 }
 ```
 
-- An event is sent once Redpanda acknowledges it. Until then it is retried after 5 s, doubling to at most
+- An event is sent once SNS acknowledges it. Until then it is retried after 5 s, doubling to at most
   15 minutes. A user's later events wait for it, so one user's events stay in order.
 - Delivery is at least once: a product must skip an `eventId` it has handled.
-- Sent rows are deleted after 7 days, as long as the topic keeps them, so either can be used to replay.
+- Sent rows are deleted after 7 days. Until then they can be published again (docs/deploy.md); SNS keeps nothing.
 
-Products are Lambdas, so they don't connect to Redpanda themselves. Each has an event source mapping for
-self-managed Kafka: AWS reads the topic as the product's own consumer group, named after it, with its own
-broker user that may read the topic and nothing else, and invokes the Lambda with batches. Only `identity`
-may write to the topic. `createEventsHandler` in `stub-product` handles those batches; locally, where there
-is no AWS, `consumeUserEvents` reads the topic and calls it the same way.
-To add a product: `REDPANDA_<NAME>_PASSWORD` in `.env`, its name in `infra/redpanda/setup.sh`, then run
-`redpanda-setup` again.
+Each product has its own SQS FIFO queue, subscribed to the topic, and an event source mapping that invokes its
+Lambda with batches from the queue. Only identity's IAM user may publish to the topic. `createEventsHandler` in
+`stub-product` handles those batches. Locally, where there is no AWS, the stub also takes identity's calls to
+SNS (`createLocalEvents`) and calls that handler the way AWS would. It keeps events in memory only.
 
 What has not been published yet:
 

@@ -1,4 +1,4 @@
-import { createEventsHandler, isKafkaEvent, type SelfManagedKafkaEvent } from './events.ts';
+import { createEventsHandler, isSqsEvent, type SqsBatchResponse, type SqsEvent } from './events.ts';
 
 /** The parts of a function URL event (payload format 2.0) that the stub reads. */
 export interface FunctionUrlEvent {
@@ -31,17 +31,14 @@ const handleEvents = createEventsHandler((event) =>
 
 /**
  * The code to deploy as the stub Lambda. Echoes what a product receives through its function URL, and
- * logs the user events its event source mapping sends.
+ * logs the user events its event source mapping sends from its queue.
  */
 export async function handler(event: FunctionUrlEvent): Promise<FunctionUrlResult>;
-export async function handler(event: SelfManagedKafkaEvent): Promise<undefined>;
+export async function handler(event: SqsEvent): Promise<SqsBatchResponse>;
 export async function handler(
-    event: FunctionUrlEvent | SelfManagedKafkaEvent,
-): Promise<FunctionUrlResult | undefined> {
-    if (isKafkaEvent(event)) {
-        await handleEvents(event);
-        return;
-    }
+    event: FunctionUrlEvent | SqsEvent,
+): Promise<FunctionUrlResult | SqsBatchResponse> {
+    if (isSqsEvent(event)) return handleEvents(event);
     // The signature headers can include the caller's AWS session token: never echo them.
     const headers = Object.fromEntries(
         Object.entries(event.headers).filter(

@@ -14,32 +14,23 @@ const env = (name: string) => services[name]?.environment ?? {};
 const from = (variable: string) => `\${${variable}:-}`;
 
 describe('compose.yaml', () => {
-    test("publishes only Caddy, and Redpanda's TLS listener for AWS", () => {
-        const published = Object.keys(services).filter((name) => services[name]?.ports);
-        expect(published).toEqual(['caddy', 'redpanda']);
-        expect(services.redpanda?.ports).toEqual(['9093:9093']);
+    test('publishes only Caddy', () => {
+        expect(Object.keys(services).filter((name) => services[name]?.ports)).toEqual(['caddy']);
     });
 
-    test('takes only TLS on the public Kafka listener', () => {
-        const command = (services.redpanda as Service & { command: string[] }).command.join('\n');
-        expect(command).toContain(
-            '"name":"public","address":"0.0.0.0","port":9093,"authentication_method":"sasl"',
-        );
-        expect(command).toContain('redpanda.kafka_api_tls=[{"name":"public","enabled":true');
-    });
-
-    test('gives AWS keys to the gateway only', () => {
+    test('gives the AWS key that invokes products to the gateway only', () => {
         const holders = Object.keys(services).filter((name) => 'AWS_SECRET_ACCESS_KEY' in env(name));
         expect(holders.sort()).toEqual(['gateway']);
     });
 
-    test("gives identity's broker password to identity only, and the admin one to the broker", () => {
-        const holders = (variable: string) =>
-            Object.keys(services).filter((name) =>
-                Object.values(env(name)).some((value) => value.includes(from(variable))),
-            );
-        expect(holders('REDPANDA_IDENTITY_PASSWORD').sort()).toEqual(['identity', 'redpanda-setup']);
-        expect(holders('REDPANDA_ADMIN_PASSWORD').sort()).toEqual(['redpanda', 'redpanda-setup']);
+    test("gives the events key to identity only, under names the gateway's cannot be mistaken for", () => {
+        const holders = Object.keys(services).filter((name) =>
+            Object.values(env(name)).some((value) => value.includes(from('EVENTS_AWS_SECRET_ACCESS_KEY'))),
+        );
+        expect(holders).toEqual(['identity']);
+        expect(env('identity').EVENTS_AWS_SECRET_ACCESS_KEY).toBe(from('EVENTS_AWS_SECRET_ACCESS_KEY'));
+        const gatewayKey = from('AWS_SECRET_ACCESS_KEY');
+        expect(Object.values(env('identity'))).not.toContain(gatewayKey);
     });
 
     test('gives the gateway no database or auth secret', () => {

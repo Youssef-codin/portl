@@ -1,9 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { PRODUCT_HEADERS, PRODUCTS, USER_EVENTS_TOPIC, type UserEvent } from '@portl/auth-contract';
-import { consumeUserEvents } from '@portl/stub-product';
 import { createRelay, type Relay } from '../../identity/src/relay.ts';
+import { startEvents } from '../../identity/tests/events.ts';
 import { BASE_URL, createHarness, type Harness, ORIGIN, PASSWORD } from '../../identity/tests/harness.ts';
-import { createTopic, login } from '../../identity/tests/kafka.ts';
 import { MAX_BODY_BYTES } from '../src/app.ts';
 import { URL_OVERRIDES } from '../src/headers.ts';
 import { LIMITS } from '../src/limits.ts';
@@ -40,8 +39,7 @@ let identityServer: ReturnType<typeof serve>;
 let product: ReturnType<typeof serve>;
 let gateway: Gateway;
 let relay: Relay;
-let reader: { close(): Promise<void> };
-let dropTopic: () => Promise<void>;
+let sns: ReturnType<typeof startEvents>;
 const received: { method: string; path: string; headers: Headers; body: string }[] = [];
 const published: UserEvent[] = [];
 
@@ -60,21 +58,16 @@ beforeAll(async () => {
         upstreams: products(product.url),
         issuer: BASE_URL,
     });
-    const created = await createTopic();
-    dropTopic = created.drop;
-    relay = createRelay(identity.pool, { ...login('admin'), topic: created.topic });
+    sns = startEvents();
+    sns.subscribe((event) => {
+        published.push(event);
+    });
+    relay = createRelay(identity.pool, sns.relay);
     relay.start();
-    reader = await consumeUserEvents(
-        { ...login('admin'), groupId: `portl-test-${crypto.randomUUID()}`, topic: created.topic },
-        (event) => {
-            published.push(event);
-        },
-    );
 });
 afterAll(async () => {
-    await reader.close();
     await relay.stop();
-    await dropTopic();
+    await sns.stop();
     gateway.stop();
     identityServer.stop();
     product.stop();

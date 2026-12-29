@@ -8,7 +8,7 @@ export interface StubCredentials {
 }
 
 const AUTHORIZATION =
-    /^AWS4-HMAC-SHA256 Credential=([^/]+)\/\d{8}\/([^/]+)\/lambda\/aws4_request, SignedHeaders=([a-z0-9;_-]+), Signature=[0-9a-f]{64}$/;
+    /^AWS4-HMAC-SHA256 Credential=([^/]+)\/\d{8}\/([^/]+)\/([a-z0-9-]+)\/aws4_request, SignedHeaders=([a-z0-9;_-]+), Signature=[0-9a-f]{64}$/;
 const MAX_SKEW_MS = 5 * 60_000;
 
 // Local stand-in for the AWS_IAM check. It deliberately uses a different SigV4 library from the
@@ -17,12 +17,12 @@ export async function verifySigV4(
     request: Request,
     body: ArrayBuffer,
     credentials: StubCredentials,
+    service: 'lambda' | 'sns' = 'lambda',
 ): Promise<boolean> {
     const authorization = request.headers.get('authorization') ?? '';
-    const [, accessKeyId, region, signedHeaders] = authorization.match(AUTHORIZATION) ?? [];
-    if (accessKeyId !== credentials.accessKeyId || region !== credentials.region || !signedHeaders) {
-        return false;
-    }
+    const [, accessKeyId, region, signedFor, signedHeaders] = authorization.match(AUTHORIZATION) ?? [];
+    if (accessKeyId !== credentials.accessKeyId || region !== credentials.region) return false;
+    if (signedFor !== service || !signedHeaders) return false;
     // The signer below writes its own token over the received one, so the signature cannot show a change.
     const sessionToken = request.headers.get('x-amz-security-token');
     if (sessionToken !== (credentials.sessionToken ?? null)) return false;
@@ -44,7 +44,7 @@ export async function verifySigV4(
     }
     const signer = new AwsV4Signer({
         ...credentials,
-        service: 'lambda',
+        service,
         method: request.method,
         url: request.url,
         headers,

@@ -1,15 +1,14 @@
 # Key rotation
 
-Five secrets can be rotated. Commands are for the server; locally, `bun run identity:keys <command>` replaces
+Four kinds of secret can be rotated. Commands are for the server; locally, `bun run identity:keys <command>` replaces
 the `docker compose ... keys-cli.ts` form.
 
 | Secret                 | Held by                                         | When                        |
 | ---------------------- | ----------------------------------------------- | --------------------------- |
 | Token signing key      | identity's database (`jwks`), encrypted         | On a schedule, or if leaked |
 | `BETTER_AUTH_SECRET`   | identity's environment                          | If leaked, or by policy     |
-| AWS access key         | the gateway's environment                       | On a schedule, or if leaked |
+| AWS access keys        | the gateway's and identity's environments       | On a schedule, or if leaked |
 | Google client secret   | identity's environment                          | If leaked, or by policy     |
-| Redpanda user password | the server's `.env`, and the user's own service | If leaked, or by policy     |
 
 For short:
 
@@ -75,6 +74,11 @@ If the secret has leaked, use `keys emergency` in step 3 (and restart the gatewa
 
 **Not drilled against AWS.** Only the restarts below were tried, locally.
 
+There are two, for two IAM users: `portl-gateway` (`AWS_*`) and `portl-identity` (`EVENTS_AWS_*`). These steps
+are for the gateway's. For identity's, set `EVENTS_AWS_ACCESS_KEY_ID` and `EVENTS_AWS_SECRET_ACCESS_KEY`, recreate
+`identity` instead, and in step 4 check for unsent events (see the [README](../README.md#events)): they wait in
+the outbox while the key is wrong. Whoever has identity's key can publish false user events, but not call a product.
+
 IAM allows two access keys per user, so the old one keeps working while the new one goes out.
 
 1. Create a second access key for the IAM user.
@@ -84,7 +88,7 @@ IAM allows two access keys per user, so the old one keeps working while the new 
 4. Send a request to each product through the gateway.
 5. Deactivate the old key. When nothing has broken, and IAM shows it unused, delete it.
 
-If a key has leaked, deactivate it **first**. Whoever has it can call the products as any user. Until step 3
+If the gateway's key has leaked, deactivate it **first**. Whoever has it can call the products as any user. Until step 3
 is done, product requests fail.
 
 ## Google client secret
@@ -92,21 +96,3 @@ is done, product requests fail.
 Add a second secret to the OAuth client in Google's console, put it in `GOOGLE_CLIENT_SECRET`, run
 `docker compose -f compose.yaml up -d identity`, try a web sign-in, then disable the old one. Sessions are
 not affected. **Not tried**: there are no real Google credentials yet.
-
-## Redpanda passwords
-
-Each broker user (`identity`, and one per product) has one password. Changing it does not end connections
-that have already logged in; only new logins need the new one. Tried locally for `identity`.
-
-1. Set the new `REDPANDA_<USER>_PASSWORD` in `.env`.
-2. `docker compose -f compose.yaml run --rm redpanda-setup`, which also resets existing passwords.
-3. For `identity`: `docker compose -f compose.yaml up -d identity`. For a product: give its team the new
-   password and have them restart their consumer. For `stub`: its event source mapping reads the password
-   from Secrets Manager, so in `infra/cloud/events` export the new one as `TF_VAR_redpanda_stub_password`, then
-   `terraform plan -out=plan` and `terraform apply plan`.
-4. For `identity`, check for unsent events (see the [README](../README.md#events)).
-
-A leaked product password lets its holder read every user event: rotate it at once, then
-`docker compose -f compose.yaml restart redpanda` to end every connection, including theirs. Identity and
-the products reconnect; events wait in the outbox meanwhile. The admin password is
-set on the broker's first start only; change it with `rpk security user update admin` and then in `.env`.

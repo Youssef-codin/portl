@@ -1,12 +1,14 @@
 import { fileURLToPath } from 'node:url';
-import { AUTH_BASE_PATH, loadWebOrigins, type Product } from '@portl/auth-contract';
+import { AUTH_BASE_PATH, loadWebOrigins, type Product, USER_EVENTS_TOPIC } from '@portl/auth-contract';
 
 export interface RelayConfig {
-    brokers: string[];
-    username: string;
-    password: string;
-    /** Tests only: a topic of their own. */
-    topic?: string;
+    topicArn: string;
+    /** The topic's. */
+    region: string;
+    accessKeyId: string;
+    secretAccessKey: string;
+    /** Where there is no AWS: the stub's stand-in for SNS. */
+    endpoint?: string;
 }
 
 export interface GoogleConfig {
@@ -32,7 +34,7 @@ export interface Config {
     trustedOrigins: string[];
     port: number;
     rateLimit: boolean;
-    /** Absent when no broker is set: events then stay in the outbox. */
+    /** Absent when no topic is set: events then stay in the outbox. */
     relay?: RelayConfig;
 }
 
@@ -76,12 +78,19 @@ function loadGoogleConfig(env: Env): GoogleConfig | undefined {
 }
 
 function loadRelayConfig(env: Env): RelayConfig | undefined {
-    const brokers = list(env.KAFKA_BROKERS);
-    if (brokers.length === 0) return undefined;
+    const topicArn = env.EVENTS_TOPIC_ARN;
+    if (!topicArn) return undefined;
+    const [, region, name] = topicArn.match(/^arn:aws[a-z-]*:sns:([a-z0-9-]+):\d{12}:(.+)$/) ?? [];
+    if (!region || name !== USER_EVENTS_TOPIC) {
+        throw new Error(`EVENTS_TOPIC_ARN must be the ARN of an SNS topic named ${USER_EVENTS_TOPIC}`);
+    }
     return {
-        brokers,
-        username: required(env, 'KAFKA_USERNAME'),
-        password: required(env, 'KAFKA_PASSWORD'),
+        topicArn,
+        region,
+        // Not AWS_*: those are the gateway's, which can invoke the products.
+        accessKeyId: required(env, 'EVENTS_AWS_ACCESS_KEY_ID'),
+        secretAccessKey: required(env, 'EVENTS_AWS_SECRET_ACCESS_KEY'),
+        endpoint: env.EVENTS_ENDPOINT || undefined,
     };
 }
 

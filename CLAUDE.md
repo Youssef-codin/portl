@@ -6,8 +6,8 @@ API gateway and shared identity for topr and Blndr. Bun monorepo:
 - `packages/identity`: Hono + Better Auth on Postgres (Neon), plus the outbox relay.
 - `packages/auth-contract`: claims, headers and event shapes shared by both and by products.
 - `packages/stub-product`: stand-in Lambda for a product.
-- `infra/`: Caddy, Redpanda and the server's first boot.
-- `infra/cloud/`: the cloud resources (Oracle, Tailscale, Neon, AWS) in Terraform. `core` first, then `events`.
+- `infra/`: Caddy, the image and a smoke test.
+- `infra/cloud/`: the cloud resources (Oracle, Tailscale, Neon, AWS) in Terraform.
 
 The spec is [docs/system-guide.html](docs/system-guide.html). Read it before writing a feature. Follow its
 build order. If the code has to differ from it, say so in the PR description.
@@ -23,7 +23,8 @@ Decided. Do not swap, add a competing library, or drop one of these without aski
 - Validation: Zod
 - Tests: `bun test` (not Vitest or Jest)
 - Lint and format: Biome (not ESLint or Prettier)
-- Infra: Terraform (not SST or Pulumi), Caddy, Redpanda
+- Infra: Terraform (not SST or Pulumi), Caddy
+- Events: SNS FIFO to an SQS FIFO queue per product (not Kafka or Redpanda)
 - Account pages (`/account/*`): a React SPA in `packages/account-web`, built with Vite, served by identity
   (not server-rendered Hono JSX, not Next.js)
     - Router: TanStack Router (not React Router)

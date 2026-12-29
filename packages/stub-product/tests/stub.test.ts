@@ -1,7 +1,7 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import type { UserEvent } from '@portl/auth-contract';
 import { AwsV4Signer } from 'aws4fetch';
-import { createEventsHandler, type KafkaRecord, type SelfManagedKafkaEvent } from '../src/events.ts';
+import { createEventsHandler, type SqsEvent, type SqsRecord } from '../src/events.ts';
 import { type Echo, handler } from '../src/handler.ts';
 import { createLocalStub } from '../src/local.ts';
 
@@ -98,59 +98,48 @@ const userEvent = (eventId: string, userId = 'usr_1'): UserEvent => ({
     occurredAt: '2026-11-28T20:31:00.000000Z',
 });
 
-const record = (event: UserEvent, partition: number, offset: number): KafkaRecord => ({
-    topic: 'identity.user-events',
-    partition,
-    offset,
-    timestamp: 1764361860000,
-    timestampType: 'CREATE_TIME',
-    key: Buffer.from(event.userId).toString('base64'),
-    value: Buffer.from(JSON.stringify(event)).toString('base64'),
-    headers: [],
+const record = (event: UserEvent): SqsRecord => ({
+    messageId: `msg_${event.eventId}`,
+    receiptHandle: 'handle',
+    body: JSON.stringify(event),
+    attributes: { MessageGroupId: event.userId, MessageDeduplicationId: event.eventId },
+    messageAttributes: {},
+    md5OfBody: '',
+    eventSource: 'aws:sqs',
+    eventSourceARN: 'arn:aws:sqs:eu-central-1:123456789012:portl-stub-events.fifo',
+    awsRegion: 'eu-central-1',
 });
 
-const batch = (records: KafkaRecord[]): SelfManagedKafkaEvent => {
-    const grouped: Record<string, KafkaRecord[]> = {};
-    for (const r of records) {
-        const key = `${r.topic}-${r.partition}`;
-        grouped[key] = [...(grouped[key] ?? []), r];
-    }
-    return { eventSource: 'SelfManagedKafka', bootstrapServers: 'redpanda.test:9093', records: grouped };
-};
+const batch = (...events: UserEvent[]): SqsEvent => ({ Records: events.map(record) });
 
 describe('events from an event source mapping', () => {
-    test('decodes every record, each partition in order', async () => {
+    test('a failure holds back that user’s later events only, and a retry skips what was handled', async () => {
         const seen: string[] = [];
-        const handle = createEventsHandler((event) => {
-            seen.push(event.eventId);
-        });
-        await handle(
-            batch([
-                record(userEvent('evt_a1', 'usr_a'), 0, 4),
-                record(userEvent('evt_b1', 'usr_b'), 1, 9),
-                record(userEvent('evt_a2', 'usr_a'), 0, 5),
-            ]),
-        );
-        expect(seen).toEqual(['evt_a1', 'evt_a2', 'evt_b1']);
-    });
-
-    test('skips an event it has handled, also when AWS retries a batch', async () => {
-        const seen: string[] = [];
-        let failOn: string | undefined = 'evt_2';
+        let failOn: string | undefined = 'evt_a2';
         const handle = createEventsHandler((event) => {
             if (event.eventId === failOn) throw new Error('not now');
             seen.push(event.eventId);
         });
-        const retried = batch([record(userEvent('evt_1'), 0, 0), record(userEvent('evt_2'), 0, 1)]);
+        const events = batch(
+            userEvent('evt_a1', 'usr_a'),
+            userEvent('evt_a2', 'usr_a'),
+            userEvent('evt_b1', 'usr_b'),
+            userEvent('evt_a3', 'usr_a'),
+        );
 
-        await expect(handle(retried)).rejects.toThrow('not now');
+        const errors = spyOn(console, 'error').mockImplementation(() => {});
+        expect(await handle(events)).toEqual({
+            batchItemFailures: [{ itemIdentifier: 'msg_evt_a2' }, { itemIdentifier: 'msg_evt_a3' }],
+        });
+        errors.mockRestore();
+        expect(seen).toEqual(['evt_a1', 'evt_b1']);
+
         failOn = undefined;
-        await handle(retried);
-        await handle(batch([record(userEvent('evt_2'), 0, 1)]));
-        expect(seen).toEqual(['evt_1', 'evt_2']);
+        expect(await handle(events)).toEqual({ batchItemFailures: [] });
+        expect(seen).toEqual(['evt_a1', 'evt_b1', 'evt_a2', 'evt_a3']);
     });
 
     test('the stub Lambda takes a batch as well as a function URL request', async () => {
-        expect(await handler(batch([record(userEvent('evt_stub'), 0, 0)]))).toBeUndefined();
+        expect(await handler(batch(userEvent('evt_stub')))).toEqual({ batchItemFailures: [] });
     });
 });
