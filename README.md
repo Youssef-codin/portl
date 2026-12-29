@@ -5,6 +5,22 @@ The design is in [docs/system-guide.html](docs/system-guide.html).
 Teams building a product start at [docs/product-contract.md](docs/product-contract.md).
 Deploying to Heroku is in [docs/deploy.md](docs/deploy.md), and the Neon and AWS resources are Terraform in [infra/cloud/](infra/cloud/).
 
+## Stack
+
+| Part                | Uses                                                                                       |
+| ------------------- | ------------------------------------------------------------------------------------------ |
+| Runtime, packages   | Bun, as one monorepo                                                                       |
+| Language            | TypeScript                                                                                 |
+| Gateway             | Hono, with `jose` for tokens, `rate-limiter-flexible` for limits and Smithy's SigV4 signer |
+| Identity            | Hono, Better Auth, Kysely, Zod                                                             |
+| portl's pages       | React, Vite, TanStack Router, TanStack Form with Zod, plain CSS, self-hosted Geist fonts   |
+| Database            | Postgres on Neon                                                                           |
+| Events              | SNS FIFO to one SQS FIFO queue per product                                                 |
+| Hosting             | One Heroku Basic dyno, from a Docker image. The products are AWS Lambdas.                  |
+| Infrastructure      | Terraform for Neon and AWS. The Heroku app is made by hand.                                |
+| Tests, lint, format | `bun test`, Testing Library with happy-dom, Biome                                          |
+| CI                  | GitHub Actions                                                                             |
+
 ## Develop
 
 ```sh
@@ -41,6 +57,7 @@ The one front door. Clients talk to it only.
 | Path                     | Needs                              | Goes to                     |
 | ------------------------ | ---------------------------------- | --------------------------- |
 | `/auth/*`                | whatever identity asks for         | identity, path unchanged    |
+| `/account/*`             | nothing                            | identity, path unchanged    |
 | `/.well-known/jwks.json` | nothing                            | identity                    |
 | `/pay/*`                 | access token with `topr` in `aud`  | `TOPR_URL`, prefix removed  |
 | `/blndr/*`               | access token with `blndr` in `aud` | `BLNDR_URL`, prefix removed |
@@ -58,6 +75,7 @@ gateway: each would keep its own counts, and two would double every limit. A res
 | Requests                                                      | Counted per | Limit a minute |
 | ------------------------------------------------------------- | ----------- | -------------- |
 | `/auth/sign-in/*`, `/auth/sign-up/*`, `/auth/token`, together | IP          | 10             |
+| `/account/*` page loads, not their assets                     | IP          | 60             |
 | `/.well-known/jwks.json`                                      | IP          | 60             |
 | `/pay/*`                                                      | user id     | 120            |
 | `/blndr/*`                                                    | user id     | 120            |
@@ -116,6 +134,18 @@ A Google sign-in **does not join** an existing password account with the same em
 proved that the password account's owner holds the address. It fails with `account_not_linked` (redirect) or
 401 (ID token). The user signs in with the password and adds Google with `POST /auth/link-social`, which takes the
 same body as above. Google's own tokens are not stored.
+
+## Account pages
+
+portl's own frontend: sign-in, sign-up and sign-out, in `packages/account-web`. It is a React app rendered in the
+browser, not on the server. The Docker build turns it into static files, and identity serves them under
+`/account/*`. There is no separate frontend host: `git push heroku main` deploys the pages with the API. The
+products' web apps are hosted by their own teams.
+
+```sh
+bun run web:dev     # :5173/account/, with identity running
+bun run web:build   # writes dist/, which identity serves
+```
 
 ## Events
 
