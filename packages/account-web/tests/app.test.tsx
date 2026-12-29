@@ -3,6 +3,7 @@ import { createMemoryHistory, RouterProvider } from '@tanstack/react-router';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Destination } from '../src/api.ts';
+import { DEMO } from '../src/demo.ts';
 import { navigation } from '../src/navigation.ts';
 import { createAppRouter } from '../src/router.tsx';
 
@@ -116,6 +117,21 @@ describe('sign-in', () => {
             password: 'correct horse',
         });
         expect(posts('/account/api/open')[0]?.body).toEqual({ product: 'blndr', return_to: CHECKED });
+    });
+
+    test('fills in the demo account for topr, and signs in only when asked', async () => {
+        const topr = destination({ product: 'topr', productName: 'topr' });
+        const user = renderAt(`/account/sign-in?${QUERY}&demo=1`, topr);
+        const button = await screen.findByRole('button', { name: 'Continue to topr' });
+        expect(posts('/auth/sign-in/email')).toHaveLength(0);
+        await user.click(button);
+        await waitFor(() => expect(leave).toHaveBeenCalledWith(CHECKED));
+        expect(posts('/auth/sign-in/email')[0]?.body).toEqual(DEMO);
+    });
+
+    test('has no demo account for another product', async () => {
+        renderAt(`/account/sign-in?${QUERY}&demo=1`, destination());
+        expect(await screen.findByLabelText<HTMLInputElement>('Email')).toHaveProperty('value', '');
     });
 
     test('says so when the password is wrong, and stays', async () => {

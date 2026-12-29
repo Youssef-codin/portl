@@ -147,6 +147,12 @@ bun run web:dev     # :5173/account/, with identity running
 bun run web:build   # writes dist/, which identity serves
 ```
 
+### The demo account
+
+`/account/sign-in?product=topr&return_to=…&demo=1` fills in topr's demo account, `rich@example.com`, whose password is
+public (`packages/account-web/src/demo.ts`). Visitors share it, so identity lets its sessions sign in and out, open
+products and get tokens, and nothing else (`packages/identity/src/demo.ts`).
+
 ## Events
 
 Database triggers write a `user.created` or `user.updated` row to `outbox` in the same transaction as the

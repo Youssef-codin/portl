@@ -9,6 +9,7 @@ import { getMigrations } from 'better-auth/db/migration';
 import { jwt } from 'better-auth/plugins';
 import type { Pool } from 'pg';
 import type { Config } from './config.ts';
+import { demoAccount } from './demo.ts';
 import { logLibraryMessage } from './log.ts';
 import { migrateOutbox } from './outbox.ts';
 import { openedProducts, productAccess } from './products.ts';
@@ -69,6 +70,7 @@ export function createAuth(config: Config, pool: Pool, onUserChange: () => void 
         },
         plugins: [
             productAccess(),
+            demoAccount(),
             jwt({
                 ...SIGNING_KEY_OPTIONS,
                 // Tokens come from /token only, not as a side effect of /get-session.
