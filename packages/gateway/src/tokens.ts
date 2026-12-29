@@ -1,14 +1,18 @@
 import { ACCESS_TOKEN_ALGORITHM, type Product } from '@portl/auth-contract';
-import { createLocalJWKSet, errors, type JSONWebKeySet, type JWTVerifyGetKey, jwtVerify } from 'jose';
+import {
+    createLocalJWKSet,
+    errors,
+    type JSONWebKeySet,
+    type JWTPayload,
+    type JWTVerifyGetKey,
+    jwtVerify,
+} from 'jose';
+import { ForbiddenError, HttpError, ServiceUnavailableError, UnauthorizedError } from './errors.ts';
 import { describeError } from './log.ts';
 
 export interface KeyCacheTiming {
     maxAgeMs?: number;
     cooldownMs?: number;
-}
-
-class KeysUnavailableError extends Error {
-    override name = 'KeysUnavailableError';
 }
 
 // Not jose's createRemoteJWKSet: once its cache expires, every request fails while identity is
@@ -46,7 +50,7 @@ export function createKeyCache(
     return async (header, token) => {
         if (!keys) await refresh();
         else if (Date.now() - fetchedAt >= maxAgeMs && !coolingDown()) void refresh();
-        if (!keys) throw new KeysUnavailableError();
+        if (!keys) throw new ServiceUnavailableError();
 
         try {
             return await keys(header, token);
@@ -60,17 +64,13 @@ export function createKeyCache(
     };
 }
 
-export type TokenCheck =
-    | { ok: true; userId: string; emailVerified: boolean }
-    | { ok: false; status: 401 | 403 | 503 };
-
-const UNAUTHORIZED = { ok: false, status: 401 } as const;
+export interface TokenUser {
+    userId: string;
+    emailVerified: boolean;
+}
 
 export function createTokenChecker(issuer: string, keys: JWTVerifyGetKey) {
-    return async (authorization: string | undefined, product: Product): Promise<TokenCheck> => {
-        const token = authorization?.match(/^Bearer +([^ ]+)$/i)?.[1];
-        if (!token) return UNAUTHORIZED;
-
+    async function verify(token: string): Promise<JWTPayload> {
         try {
             // `audience` is not passed to jose, which checks it before expiry: an expired token
             // for another product would get 403 and the app would never refresh it.
@@ -79,13 +79,26 @@ export function createTokenChecker(issuer: string, keys: JWTVerifyGetKey) {
                 algorithms: [ACCESS_TOKEN_ALGORITHM],
                 requiredClaims: ['sub', 'exp'],
             });
-            const { sub, aud, email_verified: emailVerified } = payload;
-            if (!sub || typeof emailVerified !== 'boolean') return UNAUTHORIZED;
-            const audience = Array.isArray(aud) ? aud : [aud];
-            if (!audience.includes(product)) return { ok: false, status: 403 };
-            return { ok: true, userId: sub, emailVerified };
+            return payload;
         } catch (error) {
-            return error instanceof KeysUnavailableError ? { ok: false, status: 503 } : UNAUTHORIZED;
+            // The key cache's own error, when there are no keys to check with.
+            if (error instanceof HttpError) throw error;
+            throw new UnauthorizedError();
         }
+    }
+
+    /** Throws unless the token is valid and names `product`. */
+    return async (authorization: string | undefined, product: Product): Promise<TokenUser> => {
+        const token = authorization?.match(/^Bearer +([^ ]+)$/i)?.[1];
+        if (!token) throw new UnauthorizedError();
+
+        const payload = await verify(token);
+        const { sub: userId, aud, email_verified: emailVerified } = payload;
+        if (!userId || typeof emailVerified !== 'boolean') throw new UnauthorizedError();
+
+        const audience = Array.isArray(aud) ? aud : [aud];
+        if (!audience.includes(product)) throw new ForbiddenError();
+
+        return { userId, emailVerified };
     };
 }

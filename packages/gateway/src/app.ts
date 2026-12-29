@@ -3,6 +3,7 @@ import { bodyLimit } from 'hono/body-limit';
 import type { Config } from './config.ts';
 import { type Env, requestContext } from './context.ts';
 import { cors } from './cors.ts';
+import { HttpError, NotFoundError } from './errors.ts';
 import { createIdentityHandler } from './handlers/identity.ts';
 import { createProductHandler } from './handlers/product.ts';
 import type { RateLimiter } from './limits.ts';
@@ -38,10 +39,14 @@ export function createApp(config: Config, limiter: RateLimiter, options: AppOpti
         const { pathname } = c.var.url;
         if (isIdentityPath(pathname)) return forwardToIdentity(c);
         const route = matchRoute(pathname);
-        return route ? forwardToProduct(c, route) : c.json({ message: 'Not Found' }, 404);
+        if (!route) throw new NotFoundError();
+        return forwardToProduct(c, route);
     });
 
     app.onError((error, c) => {
+        if (error instanceof HttpError) {
+            return c.json({ message: error.message }, error.status, error.headers);
+        }
         console.error(`[gateway] ${c.var.requestId} failed: ${describeError(error)}`);
         return c.json({ message: 'Internal Server Error' }, 500);
     });
