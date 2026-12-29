@@ -1,9 +1,45 @@
+<p align="center">
+  <img src="docs/assets/banner.svg" alt="portl: one login and one front door for topr and Blndr" width="100%">
+</p>
+
+<p align="center">
+  <a href="https://github.com/Youssef-codin/portl/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/Youssef-codin/portl/ci.yml?branch=main&style=flat-square&label=CI"></a>
+  <img alt="Bun" src="https://img.shields.io/badge/Bun-0B1A2A?style=flat-square&logo=bun&logoColor=white">
+  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white">
+  <img alt="Hono" src="https://img.shields.io/badge/Hono-E36002?style=flat-square&logo=hono&logoColor=white">
+  <img alt="Better Auth" src="https://img.shields.io/badge/Better%20Auth-0B1A2A?style=flat-square&logo=betterauth&logoColor=white">
+  <img alt="React" src="https://img.shields.io/badge/React-087EA4?style=flat-square&logo=react&logoColor=white">
+  <img alt="Postgres" src="https://img.shields.io/badge/Postgres-4169E1?style=flat-square&logo=postgresql&logoColor=white">
+  <img alt="AWS Lambda" src="https://img.shields.io/badge/AWS%20Lambda-C2570C?style=flat-square">
+  <img alt="Terraform" src="https://img.shields.io/badge/Terraform-844FBA?style=flat-square&logo=terraform&logoColor=white">
+  <img alt="Heroku" src="https://img.shields.io/badge/Heroku-430098?style=flat-square">
+  <img alt="Biome" src="https://img.shields.io/badge/Biome-2563EB?style=flat-square&logo=biome&logoColor=white">
+</p>
+
+<p align="center">
+  <a href="https://topr.portl.software"><strong>Try it through topr</strong></a> ·
+  <a href="#develop">Develop</a> ·
+  <a href="#gateway">Gateway</a> ·
+  <a href="#identity">Identity</a> ·
+  <a href="#account-pages">Account pages</a> ·
+  <a href="#events">Events</a>
+</p>
+
 # portl
 
 One login shared by topr and Blndr, and one front door for every request.
-The design is in [docs/system-guide.html](docs/system-guide.html).
-Teams building a product start at [docs/product-contract.md](docs/product-contract.md).
-Deploying to Heroku is in [docs/deploy.md](docs/deploy.md), and the Neon and AWS resources are Terraform in [infra/cloud/](infra/cloud/).
+
+- **One front door.** The gateway checks every token, limits rates, and signs each request it passes to a product.
+- **One login.** Identity owns the accounts, sessions and signing keys. Products never see a password, token or cookie.
+- **Events that aren't lost.** Every new or changed user is written to an outbox, then published to each product's queue.
+
+| Read                                         | For                                   |
+| -------------------------------------------- | ------------------------------------- |
+| [System guide](docs/system-guide.html)       | the design, and why it is this way    |
+| [Product contract](docs/product-contract.md) | teams building a product behind portl |
+| [Deploy](docs/deploy.md)                     | putting it on Heroku                  |
+| [Cloud resources](infra/cloud/)              | Neon and AWS, in Terraform            |
+| [Key rotation](docs/key-rotation.md)         | replacing signing keys and secrets    |
 
 ## Stack
 
