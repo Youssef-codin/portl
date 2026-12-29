@@ -18,7 +18,8 @@ You need:
 
 - Accounts for Heroku, Neon and AWS. A Basic dyno is $7 a month. Heroku's
   [student offer](https://www.heroku.com/github-students) is $13 a month of credit for 24 months, and needs a card.
-- A domain you can add DNS records to. Below it is `example.com`, with an `api.` name.
+- Access to the DNS of `portl.software`, at Name.com. portl is `accounts.portl.software`, for both the sign-in pages
+  and the API. The products' web apps are `topr.portl.software` and `blndr.portl.software`.
 - On your laptop: the repo after `bun install`, Terraform 1.10 or later, `jq`, the Heroku CLI (`heroku login`), and
   the AWS CLI signed in as an admin of the account.
 - The code merged to `main`.
@@ -28,7 +29,7 @@ Decide, because it is awkward to change later:
 - **Regions.** Heroku has two for a Basic dyno, `us` and `eu`. Put Neon and the Lambdas close to the one you pick.
 - **Where web apps live.** The gateway answers CORS only for each product's registered web origin
   (`TOPR_WEB_ORIGIN` for Topr). The session cookie is `SameSite=Lax`, so a web app must be on the
-  gateway's site (`topr.example.com` beside `api.example.com`), not on `*.workers.dev`.
+  gateway's site (`topr.portl.software` beside `accounts.portl.software`), not on `*.workers.dev`.
 
 Know before real users arrive:
 
@@ -95,11 +96,12 @@ Check that the function URL refuses an unsigned request: `curl -i <stub_url>` mu
 ```sh
 # From the repo's root.
 heroku create <app name> --region eu --stack container
-heroku domains:add api.example.com        # prints a DNS target ending in .herokudns.com
+heroku domains:add accounts.portl.software        # prints a DNS target ending in .herokudns.com
 heroku certs:auto:enable
 ```
 
-Add a **CNAME** for `api.example.com` pointing at that target, not at the `.herokuapp.com` name. Heroku gets the
+At Name.com, add a **CNAME** with host `accounts` pointing at that target, not at the `.herokuapp.com` name. A new
+Name.com domain answers every name with a parking page: delete any record for `accounts` or `*`. Heroku gets the
 certificate once it resolves; `heroku certs:auto` shows how far it is.
 
 **Do not put a proxy in front**, such as Cloudflare's orange cloud. The gateway takes the last `X-Forwarded-For`
@@ -127,7 +129,7 @@ empty. `config:edit` keeps the values out of your shell history, which `config:s
 
 | Variable                                     | Value                                             |
 | -------------------------------------------- | ------------------------------------------------- |
-| `BETTER_AUTH_URL`                            | `https://api.example.com/auth`, with no final `/` |
+| `BETTER_AUTH_URL`                            | `https://accounts.portl.software/auth`, with no final `/` |
 | `DATABASE_URL`                               | from Neon, as above                               |
 | `BETTER_AUTH_SECRET`                         | the value just generated; keep a copy elsewhere   |
 | `TOPR_WEB_ORIGIN`, `BLNDR_WEB_ORIGIN`        | where each product's web app is served            |
@@ -163,7 +165,7 @@ send it its first event.
 From your laptop:
 
 ```sh
-infra/smoke.sh https://api.example.com
+infra/smoke.sh https://accounts.portl.software
 ```
 
 It creates a user, calls the stub through the gateway with awkward paths and queries, and checks that a
@@ -178,10 +180,10 @@ Then check by hand:
 - [ ] The stub got them: `aws logs tail /aws/lambda/portl-stub --since 10m` shows `user.created`.
 - [ ] Rate limits see real addresses. Run this from your laptop; some answers must be 429. Then, within the
       same minute, load the URL from another network (a phone off Wi-Fi): it must still answer.
-      `for i in $(seq 1 70); do curl -s -o /dev/null -w '%{http_code}\n' -H "X-Forwarded-For: 10.0.0.$i" https://api.example.com/.well-known/jwks.json; done | sort | uniq -c`
+      `for i in $(seq 1 70); do curl -s -o /dev/null -w '%{http_code}\n' -H "X-Forwarded-For: 10.0.0.$i" https://accounts.portl.software/.well-known/jwks.json; done | sort | uniq -c`
 - [ ] No secrets in logs, so this prints `0`:
       `heroku logs -n 1500 | grep -cE 'eyJ|AKIA|postgres(ql)?://'`
-- [ ] Plain HTTP is redirected: `curl -sI http://api.example.com/auth/ok` answers 308 with an `https://` location.
+- [ ] Plain HTTP is redirected: `curl -sI http://accounts.portl.software/auth/ok` answers 308 with an `https://` location.
 - [ ] After `heroku restart`, everything comes back.
 - [ ] Memory stays under 512 MB: no `R14` in `heroku logs`, and the app's **Metrics** page.
 
@@ -215,7 +217,7 @@ send it the last 7 days, publish them again (**Publishing again**, below).
 
 - `TRUSTED_ORIGINS`: the origins of web apps that call `/auth` with cookies.
 - Google: create an OAuth client of type "Web application" with the redirect URI
-  `https://api.example.com/auth/callback/google`, set `GOOGLE_CLIENT_ID` (web first, then native ids,
+  `https://accounts.portl.software/auth/callback/google`, set `GOOGLE_CLIENT_ID` (web first, then native ids,
   comma-separated) and `GOOGLE_CLIENT_SECRET` with `heroku config:edit`. It has only been tested
   against a stand-in; see the [README](../README.md#google-login).
 

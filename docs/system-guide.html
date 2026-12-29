@@ -282,7 +282,7 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
   <p class="prose">Each login gets its own session: phone and laptop are two rows. Logging out on one leaves the other alone, and Better Auth can list a user's sessions and revoke one, all, or all but the current one. Expired rows pile up, especially during load tests, so add a nightly cleanup if Better Auth doesn't remove them on its own, and consider capping sessions per user.</p>
   <h3>What's in an access token</h3>
 <pre><code>{
-  "iss": "https://api.yourdomain.com/auth",
+  "iss": "https://accounts.portl.software/auth",
   "sub": "usr_8f3k2",
   "aud": ["topr", "blndr"],
   "email_verified": true,
@@ -296,7 +296,7 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
   <p class="prose">A user has one <strong>portl account</strong> for every product, and signs in only on portl's own pages, served by identity. The products never show a login form: they send the user to portl and get them back signed in. One screen with one look, wherever the user starts, is how they learn it's one account.</p>
   <h3>The flow</h3>
   <ol class="journey">
-    <li><div><strong>The product sends the user to portl</strong> <span class="where cloud">client</span><br>A "Sign in with portl" button goes to <code>/account/sign-in?product=blndr&amp;return_to=https://blndr.yourdomain.com/where-they-were</code>.</div></li>
+    <li><div><strong>The product sends the user to portl</strong> <span class="where cloud">client</span><br>A "Sign in with portl" button goes to <code>/account/sign-in?product=blndr&amp;return_to=https://blndr.portl.software/where-they-were</code>.</div></li>
     <li><div><strong>portl looks for a session</strong> <span class="where vps">Heroku</span><br>None: the sign-in page, with email and password, Google, and links to sign up or reset a password. Signed in from another product: "Continue to Blndr as sara@example.com", with a way to use a different account. Signed in and already using Blndr: no page, straight back.</div></li>
     <li><div><strong>portl opens the product and sends them back</strong> <span class="where vps">Heroku</span><br>Signing in or continuing adds <code>blndr</code> to the user's products, which is the token's <code>aud</code>, then redirects to <code>return_to</code>.</div></li>
     <li><div><strong>The product gets a token</strong> <span class="where cloud">client</span><br>Its page calls <code>/auth/token</code> with the session cookie, as in <a href="#tokens">Sessions and tokens</a>.</div></li>
@@ -323,7 +323,7 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
   </table></div>
   <p class="prose">The app only ever navigates to a URL identity sent back, never to one it read from its own address bar.</p>
   <h3>Where the products live</h3>
-  <p class="prose">Every product's web app is on a subdomain of the API's domain: <code>topr.yourdomain.com</code>, <code>blndr.yourdomain.com</code> and <code>api.yourdomain.com</code>. The session cookie belongs to the API host with <code>SameSite=Lax</code>, which browsers send on a fetch from the same site but not from another one. A product on a domain of its own couldn't get tokens, and <code>SameSite=None</code> is no way out, since browsers increasingly block third-party cookies. A product that must live elsewhere would need a redirect-based token handoff, which isn't designed.</p>
+  <p class="prose">portl has one address, for its pages and the API, and every product's web app is a sibling of it under the same domain: <code>topr.portl.software</code>, <code>blndr.portl.software</code> and <code>accounts.portl.software</code>. The session cookie belongs to the API host with <code>SameSite=Lax</code>, which browsers send on a fetch from the same site but not from another one. A product on a domain of its own couldn't get tokens, and <code>SameSite=None</code> is no way out, since browsers increasingly block third-party cookies. A product that must live elsewhere would need a redirect-based token handoff, which isn't designed.</p>
   <p class="prose">Product pages call the API from their own origin, so the gateway answers CORS preflights for each product's registered origin, on <code>/auth/token</code> and on product prefixes: <code>Access-Control-Allow-Origin</code> set to that exact origin, with credentials allowed. Any other origin gets no CORS headers.</p>
   <h3>Keeping it safe</h3>
   <ul class="prose">
@@ -455,7 +455,7 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
       <tr><td>Our own server (Oracle, Google Cloud, a VPS)</td><td>Oracle's free machines were never available, Google charges for the public address, and either one is ours to patch, with Caddy for HTTPS and Tailscale for admin access. The student credit covers a dyno.</td></tr>
       <tr><td>Fastify / Express</td><td>Hono uses web-standard requests, so Better Auth and fetch-based signing plug in directly.</td></tr>
       <tr><td>Each product's own login screens</td><td>Two forms that look different read as two accounts, both products build the same screens, and reset and verification emails have no one page to link to.</td></tr>
-      <tr><td>A separate login host</td><td>An <code>accounts.</code> host would need the session cookie shared across subdomains so the API host sees it too. Pages on the API host keep the cookie on one host.</td></tr>
+      <tr><td>A login host apart from the API's</td><td>The session cookie would have to be shared across subdomains so that the API's host sees it too. <code>accounts.portl.software</code> serves both, so the cookie stays on one host.</td></tr>
       <tr><td>Sessions only</td><td>Every request would need identity. Fine on one box, but identity becomes the bottleneck under load.</td></tr>
       <tr><td>SST / Pulumi</td><td>Their strengths are Lambda components, stages and live Lambda development. Here there is one stage and one stub Lambda; the rest is Neon. Terraform describes it plainly and shows the plan before changing anything.</td></tr>
       <tr><td>Tailscale for the products</td><td>Function URLs are always public, and Lambdas aren't machines on a network. A private path needs paid AWS pieces.</td></tr>

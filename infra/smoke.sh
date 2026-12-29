@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Checks a running stack from outside, with the stub (which echoes requests) behind /pay.
-# Usage: infra/smoke.sh https://api.example.com
+# Usage: infra/smoke.sh https://accounts.portl.software
 # Creates one user, smoke-<time>@example.com, and opens topr for it. Needs curl and jq.
 set -euo pipefail
 
-base=${1:?usage: infra/smoke.sh https://api.example.com}
+base=${1:?usage: infra/smoke.sh https://accounts.portl.software}
 base=${base%/}
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
