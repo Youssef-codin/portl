@@ -8,9 +8,8 @@ Neon and AWS are Terraform, in [`infra/cloud/core`](../infra/cloud/core/): the N
 events topic, the stub's queue, and an IAM user each for the gateway and identity. The Heroku app is made by hand;
 [`heroku.yml`](../heroku.yml) and the [`Dockerfile`](../Dockerfile) say what it runs.
 
-**These steps have not been run against Heroku.** The image and `infra/smoke.sh` have been run locally and in CI
-against stand-ins, with a Basic dyno's 512 MB. Prices and limits were looked up in December 2026, so check them
-again. Fix this file as you go.
+First deployed on 29 December 2026, as the Heroku app `portl-app` in `eu`, with AWS and Neon in `eu-west-2`. Prices
+and limits were looked up that month, so check them again. Fix this file as you go.
 
 ## Before you start
 
@@ -96,16 +95,9 @@ Check that the function URL refuses an unsigned request: `curl -i <stub_url>` mu
 ```sh
 # From the repo's root.
 heroku create <app name> --region eu --stack container
-heroku domains:add accounts.portl.software        # prints a DNS target ending in .herokudns.com
-heroku certs:auto:enable
 ```
 
-At Name.com, add a **CNAME** with host `accounts` pointing at that target, not at the `.herokuapp.com` name. A new
-Name.com domain answers every name with a parking page: delete any record for `accounts` or `*`. Heroku gets the
-certificate once it resolves; `heroku certs:auto` shows how far it is.
-
-**Do not put a proxy in front**, such as Cloudflare's orange cloud. The gateway takes the last `X-Forwarded-For`
-address as the client's, so everyone would share the proxy's rate limit.
+The domain comes after the first deploy, in step 5.
 
 ## 4. Its config vars
 
@@ -151,8 +143,26 @@ heroku ps:type web=basic   # not Eco, which sleeps
 heroku logs --tail         # Ctrl+C to stop following
 ```
 
+The account pages are in the same image, so this deploys them too.
+
 Expect `[identity] publishing user events to` and the topic's ARN, then `[gateway] listening`. **Never run more than
 one `web` dyno**: rate limits are counted in the gateway's memory, so a second would double every limit.
+
+Then the domain:
+
+```sh
+heroku domains:add accounts.portl.software        # prints a DNS target ending in .herokudns.com
+heroku certs:auto:enable
+```
+
+At Name.com, add a **CNAME** with host `accounts` pointing at that target, not at the `.herokuapp.com` name. A new
+Name.com domain answers every name with a parking page: delete any record for `accounts` or `*`. Heroku gets the
+certificate once it resolves; `heroku certs:auto` shows how far it is. If it says "Incorrect DNS Settings" after the
+record resolves, run `heroku certs:auto:refresh`. For about a minute after it is issued, some connections still
+fail with a TLS error.
+
+**Do not put a proxy in front**, such as Cloudflare's orange cloud. The gateway takes the last `X-Forwarded-For`
+address as the client's, so everyone would share the proxy's rate limit.
 
 ## 6. The stub's events
 
@@ -169,8 +179,7 @@ infra/smoke.sh https://accounts.portl.software
 ```
 
 It creates a user, calls the stub through the gateway with awkward paths and queries, and checks that a
-client cannot set `X-User-Id`. The signature has only ever been checked by a local
-stand-in, so **a 403 from the signed requests** means either IAM (`gateway_invoke` in `infra/cloud/core/aws.tf`) or how the request was signed;
+client cannot set `X-User-Id`. **A 403 from the signed requests** means either IAM (`gateway_invoke` in `infra/cloud/core/aws.tf`) or how the request was signed;
 `heroku logs` shows the status the gateway got.
 
 Then check by hand:

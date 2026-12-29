@@ -256,6 +256,6 @@ events were introduced has a `user.created` with the values they had at that poi
 The [Compose stack](../README.md#the-whole-stack-in-compose) runs everything with a stub product
 (`packages/stub-product`) behind both prefixes. It answers each request with what it received, so you can
 see your requests as your product would, and logs the events it gets, calling its batch handler as an event source mapping would. It checks signatures as `AWS_IAM` auth would. It is a stand-in:
-**nothing here has been run against a real Lambda function URL yet.** Statements about Lambda itself (the
-permissions, the event and result formats) come from AWS's documentation and Lambda's behaviour as we
-understand it.
+a real Lambda has been checked only with `infra/smoke.sh`: signed GETs and POSTs through its function URL, and a
+`user.created` event through its queue. Other statements about Lambda itself (cross-account permissions, `cookies`,
+base64 bodies, failed batches) come from AWS's documentation and Lambda's behaviour as we understand it.

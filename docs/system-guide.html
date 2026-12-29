@@ -132,6 +132,7 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
     <a href="#map">The map</a>
     <a href="#journey">A request's journey</a>
     <a href="#pieces">The pieces</a>
+    <a href="#stack">The tech stack</a>
     <a href="#tokens">Sessions and tokens</a>
     <a href="#signin">Signing in</a>
     <a href="#contract">The product contract</a>
@@ -180,7 +181,7 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
 
       <rect x="44" y="440" width="352" height="96" rx="12" class="s-box"/>
       <text x="64" y="472" class="t-name">Identity</text>
-      <text x="64" y="495" class="t-sub">Sign-up, sign-in, sessions, tokens</text>
+      <text x="64" y="495" class="t-sub">portl's pages, sign-in, sessions, tokens</text>
       <text x="64" y="513" class="t-sub">Relay publishes user events from the outbox</text>
       <path d="M220 536V618" class="e-req" marker-end="url(#ar)"/>
       <text x="232" y="594" class="t-edge">SQL</text>
@@ -255,6 +256,26 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
   </div>
 </section>
 
+<section id="stack">
+  <h2>The tech stack</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Part</th><th>Uses</th></tr></thead>
+    <tbody>
+      <tr><td>Runtime, packages</td><td>Bun, as one monorepo</td></tr>
+      <tr><td>Language</td><td>TypeScript</td></tr>
+      <tr><td>Gateway</td><td>Hono, with <code>jose</code> for tokens, <code>rate-limiter-flexible</code> for limits and Smithy's SigV4 signer</td></tr>
+      <tr><td>Identity</td><td>Hono, Better Auth, Kysely, Zod</td></tr>
+      <tr><td>portl's pages</td><td>React, Vite, TanStack Router, TanStack Form with Zod, plain CSS, self-hosted Geist fonts</td></tr>
+      <tr><td>Database</td><td>Postgres on Neon</td></tr>
+      <tr><td>Events</td><td>SNS FIFO to one SQS FIFO queue per product</td></tr>
+      <tr><td>Hosting</td><td>One Heroku Basic dyno, from a Docker image. The products are AWS Lambdas.</td></tr>
+      <tr><td>Infrastructure</td><td>Terraform for Neon and AWS. The Heroku app is made by hand.</td></tr>
+      <tr><td>Tests, lint, format</td><td><code>bun test</code>, Testing Library with happy-dom, Biome</td></tr>
+      <tr><td>CI</td><td>GitHub Actions</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
 <section id="tokens">
   <h2>Sessions and tokens</h2>
   <p class="prose">There are two kinds of credential, each with one job. The session is the long-term login, the access token is a short-lived pass you get from the session.</p>
@@ -322,6 +343,8 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
     </tbody>
   </table></div>
   <p class="prose">The app only ever navigates to a URL identity sent back, never to one it read from its own address bar.</p>
+  <h3>Where the pages are served from</h3>
+  <p class="prose">The same Heroku dyno as everything else. There is no separate frontend host or deploy. The Docker build runs Vite and copies the finished HTML, JavaScript, CSS and fonts into the image, and identity sends those files for <code>/account/*</code>, through the gateway. The pages are rendered in the browser, not on the server: every page is the same <code>index.html</code>, and React picks the screen from the path. So <code>git push heroku main</code> deploys the pages and the API together. The products' own web apps, <code>topr.portl.software</code> and <code>blndr.portl.software</code>, are not part of portl and are hosted by their teams.</p>
   <h3>Where the products live</h3>
   <p class="prose">portl has one address, for its pages and the API, and every product's web app is a sibling of it under the same domain: <code>topr.portl.software</code>, <code>blndr.portl.software</code> and <code>accounts.portl.software</code>. The session cookie belongs to the API host with <code>SameSite=Lax</code>, which browsers send on a fetch from the same site but not from another one. A product on a domain of its own couldn't get tokens, and <code>SameSite=None</code> is no way out, since browsers increasingly block third-party cookies. A product that must live elsewhere would need a redirect-based token handoff, which isn't designed.</p>
   <p class="prose">Product pages call the API from their own origin, so the gateway answers CORS preflights for each product's registered origin, on <code>/auth/token</code> and on product prefixes: <code>Access-Control-Allow-Origin</code> set to that exact origin, with credentials allowed. Any other origin gets no CORS headers.</p>
