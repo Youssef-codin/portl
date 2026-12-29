@@ -5,9 +5,6 @@ import type { LimitName } from './limits.ts';
 export const ACCOUNT_PATH = '/account';
 const ACCOUNT_ASSETS = `${ACCOUNT_PATH}/assets/`;
 
-/** For the load balancer. */
-export const HEALTH_PATH = '/healthz';
-
 /** Spec: "Adding a product". The upstream URL comes from `<PRODUCT>_URL`. */
 export const ROUTE_PREFIXES: Record<Product, string> = {
     topr: '/pay',

@@ -65,27 +65,39 @@ describe('loadConfig', () => {
         expect(() => loadConfig({ ...env, TOPR_WEB_ORIGIN: origin })).toThrow('TOPR_WEB_ORIGIN');
     });
 
-    test('publishes no events without a broker', () => {
+    test('publishes no events without a topic', () => {
         expect(loadConfig(env).relay).toBeUndefined();
     });
 
-    test('reads the broker login', () => {
-        const config = loadConfig({
-            ...env,
-            KAFKA_BROKERS: 'redpanda:9092, other:9092',
-            KAFKA_USERNAME: 'identity',
-            KAFKA_PASSWORD: 'secret',
-        });
+    const events = {
+        EVENTS_TOPIC_ARN: 'arn:aws:sns:eu-central-1:123456789012:identity-user-events.fifo',
+        EVENTS_AWS_ACCESS_KEY_ID: 'AKIDEVENTS',
+        EVENTS_AWS_SECRET_ACCESS_KEY: 'secret',
+    };
+
+    test("reads the topic and the relay's own key", () => {
+        const config = loadConfig({ ...env, ...events, AWS_ACCESS_KEY_ID: 'AKIDGATEWAY' });
         expect(config.relay).toEqual({
-            brokers: ['redpanda:9092', 'other:9092'],
-            username: 'identity',
-            password: 'secret',
+            topicArn: events.EVENTS_TOPIC_ARN,
+            region: 'eu-central-1',
+            accessKeyId: 'AKIDEVENTS',
+            secretAccessKey: 'secret',
         });
     });
 
-    test.each(['KAFKA_USERNAME', 'KAFKA_PASSWORD'])('requires %s with a broker', (name) => {
-        const kafka = { KAFKA_BROKERS: 'redpanda:9092', KAFKA_USERNAME: 'identity', KAFKA_PASSWORD: 'x' };
-        expect(() => loadConfig({ ...env, ...kafka, [name]: '' })).toThrow(name);
+    test.each(['EVENTS_AWS_ACCESS_KEY_ID', 'EVENTS_AWS_SECRET_ACCESS_KEY'])(
+        'requires %s with a topic',
+        (name) => {
+            expect(() => loadConfig({ ...env, ...events, [name]: '' })).toThrow(name);
+        },
+    );
+
+    test.each([
+        'identity-user-events.fifo',
+        'arn:aws:sns:eu-central-1:123456789012:identity-user-events',
+        'arn:aws:sqs:eu-central-1:123456789012:identity-user-events.fifo',
+    ])('refuses the topic %s', (arn) => {
+        expect(() => loadConfig({ ...env, ...events, EVENTS_TOPIC_ARN: arn })).toThrow('EVENTS_TOPIC_ARN');
     });
 });
 

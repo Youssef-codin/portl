@@ -1,3 +1,4 @@
+import { BadGatewayError, GatewayTimeoutError } from './errors.ts';
 import { describeError } from './log.ts';
 
 const NULL_BODY_STATUSES = new Set([101, 204, 205, 304]);
@@ -30,9 +31,8 @@ export async function send(
     } catch (error) {
         const timedOut = controller.signal.aborted;
         console.error(`[gateway] ${new URL(url).host}: ${timedOut ? 'timed out' : describeError(error)}`);
-        return timedOut
-            ? Response.json({ message: 'Gateway Timeout' }, { status: 504 })
-            : Response.json({ message: 'Bad Gateway' }, { status: 502 });
+        if (timedOut) throw new GatewayTimeoutError();
+        throw new BadGatewayError();
     } finally {
         clearTimeout(timer);
     }

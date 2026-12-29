@@ -1,7 +1,10 @@
 export type UserEventType = 'user.created' | 'user.updated';
 
-/** Where identity publishes user events, keyed by `userId`, with a `UserEvent` as JSON for the value. */
-export const USER_EVENTS_TOPIC = 'identity.user-events';
+/**
+ * The SNS FIFO topic identity publishes user events to. Each message is a `UserEvent` as JSON, with the
+ * `userId` as its message group and the `eventId` as its deduplication id.
+ */
+export const USER_EVENTS_TOPIC = 'identity-user-events.fifo';
 
 /**
  * Delivery is at least once: consumers must accept a repeated `eventId`.

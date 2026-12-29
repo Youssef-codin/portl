@@ -1,10 +1,14 @@
-import { Producer, stringSerializers } from '@platformatic/kafka';
-import { USER_EVENTS_TOPIC, type UserEvent } from '@portl/auth-contract';
-import { sql } from 'kysely';
 import type { Pool } from 'pg';
 import type { RelayConfig } from './config.ts';
-import { db } from './db.ts';
 import { describeError } from './log.ts';
+import {
+    claimDueEvents,
+    deleteSentEvents,
+    markSent,
+    msUntilNextEvent,
+    scheduleRetry,
+} from './outbox-queries.ts';
+import { createPublisher } from './sns.ts';
 
 export interface RelayTiming {
     /**
@@ -12,7 +16,7 @@ export interface RelayTiming {
      * New events do not wait for it, because identity calls `wake`.
      */
     idleMs: number;
-    /** How long Redpanda has to acknowledge a batch. */
+    /** How long SNS has to acknowledge a batch. */
     publishTimeoutMs: number;
     retryBaseMs: number;
     retryMaxMs: number;
@@ -37,146 +41,60 @@ const DEFAULT_TIMING: RelayTiming = {
 
 const MIN_SLEEP_MS = 100;
 
-const msFromNow = (ms: number) => sql<Date>`now() + ${ms} * interval '1 millisecond'`;
-
-type Claimed = UserEvent & { attempts: number };
-
 export function createRelay(pool: Pool, config: RelayConfig, timing: Partial<RelayTiming> = {}) {
     const t = { ...DEFAULT_TIMING, ...timing };
-    const topic = config.topic ?? USER_EVENTS_TOPIC;
-    // A claimed event comes due again after this, in case the process dies while publishing it.
-    const leaseMs = t.publishTimeoutMs * 2;
+    const publisher = createPublisher(config, t.publishTimeoutMs);
 
-    const producer = new Producer({
-        clientId: 'identity-relay',
-        bootstrapBrokers: config.brokers,
-        sasl: { mechanism: 'SCRAM-SHA-256', username: config.username, password: config.password },
-        serializers: stringSerializers,
-        // Spec: an event counts as sent only once Redpanda has it on disk.
-        acks: -1,
-        // Not idempotent: @platformatic/kafka 2.20 then waits forever on a broker it cannot reach. Order
-        // does not need it, since a user's next event is claimed only once this one is acknowledged, and
-        // a duplicate from a retried batch is allowed by the contract.
-        idempotent: false,
-        timeout: t.publishTimeoutMs,
-        // Retried by the outbox instead, which survives a restart.
-        retries: 0,
-    });
-
-    /**
-     * Takes each user's oldest unsent event, if it is due, without holding a transaction open while it is
-     * published. A user's later events wait for it, so they reach Redpanda in order.
-     */
-    const claim = (): Promise<Claimed[]> =>
-        db(pool)
-            .with('heads', (q) =>
-                q
-                    .selectFrom('outbox')
-                    .distinctOn('userId')
-                    .select(['eventId', 'nextAttemptAt'])
-                    .where('sentAt', 'is', null)
-                    .orderBy('userId')
-                    .orderBy('occurredAt')
-                    .orderBy('eventId'),
-            )
-            .with(
-                (cte) => cte('due').materialized(),
-                (q) =>
-                    q
-                        .selectFrom('outbox as o')
-                        .innerJoin('heads as h', 'h.eventId', 'o.eventId')
-                        .select('o.eventId')
-                        .where('h.nextAttemptAt', '<=', sql<Date>`now()`)
-                        .orderBy('h.nextAttemptAt')
-                        .limit(t.batchSize)
-                        .forUpdate('o')
-                        .skipLocked(),
-            )
-            .updateTable('outbox as o')
-            .from('due')
-            .set((eb) => ({ attempts: eb('o.attempts', '+', 1), nextAttemptAt: msFromNow(leaseMs) }))
-            .whereRef('o.eventId', '=', 'due.eventId')
-            .returning([
-                'o.attempts',
-                'o.eventId',
-                'o.type',
-                'o.userId',
-                'o.email',
-                'o.username',
-                // As text: pg would make it a Date, which drops the microseconds.
-                sql<string>`to_char(o."occurredAt" at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`.as(
-                    'occurredAt',
-                ),
-            ])
-            .execute();
-
-    /** Returns why it failed, or nothing once Redpanda has acknowledged every event. */
-    async function publish(events: Claimed[]): Promise<string | undefined> {
-        try {
-            await producer.send({
-                messages: events.map(({ attempts: _, ...event }) => ({
-                    topic,
-                    key: event.userId,
-                    value: JSON.stringify(event),
-                })),
-            });
-            return undefined;
-        } catch (error) {
-            // The name and code only: a message can quote the records.
-            return describeError(error).split('\n')[0];
-        }
+    /** Doubles with each failed attempt, up to retryMaxMs. There is no last attempt. */
+    function retryDelayMs(attempts: number): number {
+        return Math.min(t.retryBaseMs * 2 ** (attempts - 1), t.retryMaxMs);
     }
 
     /** Returns how many events were attempted. */
     async function publishDue(): Promise<number> {
-        const due = await claim();
-        if (due.length === 0) return 0;
-        const ids = due.map((event) => event.eventId);
-        const failure = await publish(due);
-        if (failure === undefined) {
-            await db(pool)
-                .updateTable('outbox')
-                .set({ sentAt: sql<Date>`now()`, lastError: null })
-                .where('eventId', 'in', ids)
-                .execute();
-            return due.length;
+        const events = await claimDueEvents(pool, t.batchSize, t.publishTimeoutMs * 2);
+        if (events.length === 0) return 0;
+
+        const reasons: string[] = [];
+        const results = await publisher.publish(events);
+        for (const { event, error } of results) {
+            if (error === undefined) {
+                await markSent(pool, event.eventId);
+            } else {
+                await scheduleRetry(pool, event.eventId, error, retryDelayMs(event.attempts));
+                reasons.push(error);
+            }
         }
-        console.error(`[identity] publishing ${due.length} event(s) failed: ${failure}`);
-        // Doubles with each failed attempt, up to retryMaxMs. There is no last attempt.
-        const delayMs = sql<number>`least(${t.retryBaseMs} * 2 ^ (attempts - 1), ${t.retryMaxMs})`;
-        await db(pool)
-            .updateTable('outbox')
-            .set({
-                nextAttemptAt: sql<Date>`now() + ${delayMs} * interval '1 millisecond'`,
-                lastError: failure,
-            })
-            .where('eventId', 'in', ids)
-            .where('sentAt', 'is', null)
-            .execute();
-        return due.length;
+
+        if (reasons.length > 0) {
+            console.error(`[identity] publishing ${reasons.length} event(s) failed: ${reasons[0]}`);
+        }
+        return events.length;
     }
 
     let prunedAt = 0;
     async function prune(): Promise<void> {
         if (Date.now() - prunedAt < t.pruneEveryMs) return;
-        await db(pool)
-            .deleteFrom('outbox')
-            .where('sentAt', '<', sql<Date>`now() - ${t.keepSentMs} * interval '1 millisecond'`)
-            .execute();
+        await deleteSentEvents(pool, t.keepSentMs);
         prunedAt = Date.now();
     }
 
-    async function msUntilDue(): Promise<number> {
-        const row = await db(pool)
-            .selectFrom('outbox')
-            .select(
-                sql<number | null>`(extract(epoch from min("nextAttemptAt") - now()) * 1000)::float8`.as(
-                    'ms',
-                ),
-            )
-            .where('sentAt', 'is', null)
-            .executeTakeFirst();
-        return Math.min(Math.max(row?.ms ?? t.idleMs, MIN_SLEEP_MS), t.idleMs);
+    async function msUntilNextPass(): Promise<number> {
+        const ms = (await msUntilNextEvent(pool)) ?? t.idleMs;
+        return Math.min(Math.max(ms, MIN_SLEEP_MS), t.idleMs);
+    }
+
+    /** Returns how long to sleep. */
+    async function pass(): Promise<number> {
+        try {
+            await prune();
+            const attempted = await publishDue();
+            const mayHaveMore = attempted === t.batchSize;
+            return mayHaveMore ? 0 : await msUntilNextPass();
+        } catch (error) {
+            console.error(`[identity] relay: ${describeError(error)}`);
+            return t.errorRetryMs;
+        }
     }
 
     let stopped = false;
@@ -204,17 +122,10 @@ export function createRelay(pool: Pool, config: RelayConfig, timing: Partial<Rel
     async function run(): Promise<void> {
         while (!stopped) {
             const seen = wakes;
-            let delayMs: number;
-            try {
-                await prune();
-                const attempted = await publishDue();
-                delayMs = attempted === t.batchSize ? 0 : await msUntilDue();
-            } catch (error) {
-                console.error(`[identity] relay: ${describeError(error)}`);
-                delayMs = t.errorRetryMs;
-            }
+            const delayMs = await pass();
             // A wake during the pass may be for an event the pass did not see.
-            if (!stopped && wakes === seen && delayMs > 0) await sleep(delayMs);
+            const woken = wakes !== seen;
+            if (!stopped && !woken && delayMs > 0) await sleep(delayMs);
         }
     }
 
@@ -229,7 +140,7 @@ export function createRelay(pool: Pool, config: RelayConfig, timing: Partial<Rel
             stopped = true;
             wake();
             await loop;
-            await producer.close();
+            publisher.close();
         },
     };
 }

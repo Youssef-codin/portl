@@ -8,8 +8,8 @@ const server = Bun.serve({
     port: config.port,
     fetch: app.fetch,
     development: false,
-    // Bun's default of 10s would drop the client during a cold start; must exceed the upstream timeout.
-    idleTimeout: 60,
+    // Heroku's router reuses a connection for up to 90s. If the gateway closed it first, that request would fail.
+    idleTimeout: 95,
 });
 
 console.log(`[gateway] listening on port ${server.port}`);

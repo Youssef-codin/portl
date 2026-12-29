@@ -17,6 +17,6 @@ startSessionCleanup(pool);
 console.log(`[identity] Google login is ${config.google ? 'on' : 'off'}`);
 console.log(
     relay
-        ? `[identity] publishing user events to ${config.relay?.brokers.join(', ')}`
-        : '[identity] KAFKA_BROKERS is not set: user events stay in the outbox',
+        ? `[identity] publishing user events to ${config.relay?.topicArn}`
+        : '[identity] EVENTS_TOPIC_ARN is not set: user events stay in the outbox',
 );

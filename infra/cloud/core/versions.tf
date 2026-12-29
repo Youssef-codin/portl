@@ -12,14 +12,6 @@ terraform {
       source  = "hashicorp/aws"
       version = "~> 6.75"
     }
-    oci = {
-      source  = "oracle/oci"
-      version = "~> 7.32"
-    }
-    tailscale = {
-      source  = "tailscale/tailscale"
-      version = "~> 0.30"
-    }
     neon = {
       source  = "kislerdm/neon"
       version = "~> 0.18"
@@ -31,15 +23,9 @@ terraform {
   }
 }
 
-# Credentials come from the laptop: the AWS CLI, ~/.oci/config, TAILSCALE_API_KEY and NEON_API_KEY.
+# Credentials come from the laptop: the AWS CLI and NEON_API_KEY.
 provider "aws" {
   region = var.aws_region
 }
-
-provider "oci" {
-  config_file_profile = "DEFAULT"
-}
-
-provider "tailscale" {}
 
 provider "neon" {}
