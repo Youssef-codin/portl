@@ -139,6 +139,18 @@ describe('events from an event source mapping', () => {
         expect(seen).toEqual(['evt_a1', 'evt_b1', 'evt_a2', 'evt_a3']);
     });
 
+    test('a failure without an Error does not fail the whole batch', async () => {
+        const handle = createEventsHandler((event) =>
+            event.userId === 'usr_a' ? Promise.reject(null) : undefined,
+        );
+        const events = batch(userEvent('evt_a1', 'usr_a'), userEvent('evt_b1', 'usr_b'));
+
+        const errors = spyOn(console, 'error').mockImplementation(() => {});
+        const response = await handle(events);
+        errors.mockRestore();
+        expect(response).toEqual({ batchItemFailures: [{ itemIdentifier: 'msg_evt_a1' }] });
+    });
+
     test('the stub Lambda takes a batch as well as a function URL request', async () => {
         expect(await handler(batch(userEvent('evt_stub')))).toEqual({ batchItemFailures: [] });
     });

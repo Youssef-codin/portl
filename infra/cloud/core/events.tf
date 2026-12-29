@@ -129,6 +129,9 @@ resource "aws_lambda_event_source_mapping" "stub" {
   function_name           = aws_lambda_function.stub.arn
   event_source_arn        = aws_sqs_queue.stub_events.arn
   function_response_types = ["ReportBatchItemFailures"]
+  # In a larger batch, a failing event's later ones for the same user are handed back untried, and each time
+  # counts towards their own maxReceiveCount.
+  batch_size = 1
 
   depends_on = [aws_iam_role_policy.stub_read_events]
 }

@@ -199,7 +199,7 @@ the topic, and give your Lambda an event source mapping that reads the queue.
 | Queue policy         | `sqs:SendMessage` for `sns.amazonaws.com`, only when `aws:SourceArn` is the topic. |
 | Dead-letter queue    | FIFO, for messages that fail `maxReceiveCount` times.                              |
 | Subscription         | Protocol `sqs`, with **raw message delivery** on.                                  |
-| Event source mapping | With `ReportBatchItemFailures`. The function's role needs to read the queue.       |
+| Event source mapping | `ReportBatchItemFailures` and a batch size of 1. The role needs to read the queue. |
 
 `infra/cloud/core/events.tf` does all of this for the stub, to copy from. If you are in another AWS account, the
 operator must allow it to subscribe first. Only identity may publish to the topic, so every event from it came
@@ -241,7 +241,7 @@ events were introduced has a `user.created` with the values they had at that poi
   delivers those again after the visibility timeout. If your handler throws, the whole batch comes again.
 - A message that keeps failing holds up only its own user. After `maxReceiveCount` tries it goes to your
   dead-letter queue and that user's next event is delivered, so set the count high (the most is 1,000) and
-  watch that queue.
+  watch that queue. With a batch size over 1, that user's later events use up their tries along with it.
 - Delivery is **at least once**: skip an `eventId` you have already handled. Ideally record it in the same
   transaction that applies the event.
 - **One user's events arrive in order**: a `user.updated` never comes before that user's `user.created`,

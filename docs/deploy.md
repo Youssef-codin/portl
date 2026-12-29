@@ -241,12 +241,13 @@ the few seconds until the gateway listens, a request in flight can fail, and rat
 **Backups:** the data is in Neon; check how far back your plan can restore.
 
 **Publishing again:** identity's last 7 days of events can be sent again, to every product at once. Products skip
-the `eventId`s they have handled. SNS drops a repeat within 5 minutes of the first. Keep the dyno stopped until
-the outbox is reset: started earlier, it publishes the unsent events first, and a user's `user.updated` can then
+the `eventId`s they have handled. SNS drops a repeat within 5 minutes of the first,
+and the outbox would still mark it sent, so wait that out. Keep the dyno stopped until the outbox is reset: started earlier, it publishes the unsent events first, and a user's `user.updated` can then
 land before their `user.created`.
 
 ```sh
 heroku ps:scale web=0
+heroku ps                  # no web dyno listed; now wait 6 minutes
 # In Neon's SQL editor: update outbox set "sentAt" = null, attempts = 0, "nextAttemptAt" = now();
 heroku ps:scale web=1
 ```

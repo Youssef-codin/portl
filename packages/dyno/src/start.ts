@@ -13,14 +13,15 @@ function start(name: 'gateway' | 'identity', env: Record<string, string | undefi
     return Bun.spawn(['bun', 'src/server.ts'], { cwd, env, stdio: ['ignore', 'inherit', 'inherit'] });
 }
 
-async function waitUntilUp(url: string): Promise<void> {
+async function isUp(url: string): Promise<boolean> {
     const deadline = Date.now() + IDENTITY_START_TIMEOUT_MS;
     while (Date.now() < deadline) {
-        const response = await fetch(url).catch(() => undefined);
-        if (response) return;
+        const request = fetch(url, { signal: AbortSignal.timeout(1_000) });
+        const response = await request.catch(() => undefined);
+        if (response) return true;
         await Bun.sleep(100);
     }
-    console.error('[dyno] identity did not start in time');
+    return false;
 }
 
 const identity = start('identity', identityEnv(process.env));
@@ -39,12 +40,19 @@ process.once('SIGINT', stopAll);
 // Heroku holds requests until something listens on PORT, so the gateway starts once identity can answer.
 // Any answer will do, and an unknown path does not wake the database.
 const gatewayVariables = gatewayEnv(process.env);
-await Promise.race([waitUntilUp(`${gatewayVariables.IDENTITY_URL}/`), identity.exited]);
-if (!stopping && identity.exitCode === null) running.push(start('gateway', gatewayVariables));
+const identityStopped = identity.exited.then(() => false);
+const identityIsUp = await Promise.race([isUp(`${gatewayVariables.IDENTITY_URL}/`), identityStopped]);
 
-await Promise.race(running.map((child) => child.exited));
+if (identityIsUp && !stopping) {
+    running.push(start('gateway', gatewayVariables));
+    await Promise.race(running.map((child) => child.exited));
+}
+
 const failed = !stopping;
-if (failed) console.error('[dyno] a process stopped, so the dyno stops too');
+if (failed) {
+    const reason = identityIsUp ? 'a process stopped' : 'identity did not start';
+    console.error(`[dyno] ${reason}, so the dyno stops too`);
+}
 stopAll();
 await Promise.all(running.map((child) => child.exited));
 process.exit(failed ? 1 : 0);

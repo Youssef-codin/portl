@@ -51,7 +51,8 @@ export function createEventsHandler(handle: (event: UserEvent) => void | Promise
                     continue;
                 } catch (error) {
                     // The name only: a message can quote the event.
-                    console.error(`[stub] event failed: ${(error as Error).name}`);
+                    const name = error instanceof Error ? error.name : 'Error';
+                    console.error(`[stub] event failed: ${name}`);
                     failedGroups.add(group);
                 }
             }
