@@ -16,6 +16,7 @@ const SearchSchema = z.object({
     return_to: z.string().optional().catch(undefined),
     switch: z.string().optional().catch(undefined),
     error: z.string().optional().catch(undefined),
+    demo: z.string().optional().catch(undefined),
 });
 
 function GoBack({ dest }: { dest: Destination }) {
@@ -51,7 +52,8 @@ const signInRoute = createRoute({
             if (dest.opened) return <GoBack dest={dest} />;
             return <ContinuePage dest={dest} user={dest.user} />;
         }
-        return <SignInPage dest={dest} googleFailed={search.error !== undefined} />;
+        const demo = dest.product === 'topr' && search.demo !== undefined;
+        return <SignInPage dest={dest} googleFailed={search.error !== undefined} demo={demo} />;
     },
 });
 

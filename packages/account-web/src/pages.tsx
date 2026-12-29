@@ -14,6 +14,7 @@ import {
     signUp,
     startGoogle,
 } from './api.ts';
+import { DEMO } from './demo.ts';
 import { Alert, GoogleMark, Heading, Layout, ProductMark, Returning, Route, Who } from './layout.tsx';
 import { navigation } from './navigation.ts';
 
@@ -128,10 +129,17 @@ function GoogleButton({ dest, label }: { dest: Destination; label: string }) {
     );
 }
 
-export function SignInPage({ dest, googleFailed }: { dest: Destination; googleFailed: boolean }) {
+interface SignInPageProps {
+    dest: Destination;
+    googleFailed: boolean;
+    /** Fills in the demo account. The visitor still presses the button: nothing signs in on a GET. */
+    demo: boolean;
+}
+
+export function SignInPage({ dest, googleFailed, demo }: SignInPageProps) {
     const { busy, error, run } = useLeave();
     const form = useForm({
-        defaultValues: { email: '', password: '' },
+        defaultValues: demo ? DEMO : { email: '', password: '' },
         validators: { onSubmit: SignInSchema },
         onSubmit: ({ value }) => run(() => thenOpen(dest, signIn(value.email.trim(), value.password))),
     });
@@ -140,8 +148,16 @@ export function SignInPage({ dest, googleFailed }: { dest: Destination; googleFa
         <Layout title="Sign in to portl">
             <Route dest={dest} />
             <Heading
-                title={`Sign in to continue to ${dest.productName}`}
-                lede="One portl account for topr and Blndr."
+                title={
+                    demo
+                        ? `Try ${dest.productName} as Rich Guy`
+                        : `Sign in to continue to ${dest.productName}`
+                }
+                lede={
+                    demo
+                        ? 'The demo account is filled in for you. Everyone who tries it shares it, and the money is pretend.'
+                        : 'One portl account for topr and Blndr.'
+                }
             />
             {dest.google && <GoogleButton dest={dest} label="Continue with Google" />}
             <form
