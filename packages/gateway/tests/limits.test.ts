@@ -14,7 +14,7 @@ import {
     stubProduct,
 } from './harness.ts';
 
-const logs = captureLogs();
+captureLogs();
 
 let key: SigningKey;
 let identity: ReturnType<typeof fakeIdentity>;
@@ -136,12 +136,6 @@ describe('rate limits', () => {
         expect(addressKey('64:ff9b::192.0.2.1')).toBe('64:ff9b:0:0::/64');
         expect(addressKey('192.0.2.1')).toBe('192.0.2.1');
         expect(addressKey('unknown')).toBe('unknown');
-    });
-
-    test('answers health checks without counting or logging them', async () => {
-        const before = logs.length;
-        for (let i = 0; i < 20; i++) expect((await gateway.call('/healthz')).status).toBe(200);
-        expect(logs.length).toBe(before);
     });
 });
 

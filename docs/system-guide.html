@@ -1,6 +1,6 @@
 <!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <title>topr + Blndr Gateway</title>
-<meta name="claude:search" content="System design guide for an API gateway and shared identity service in front of two products, topr and Blndr. Opens with an architecture diagram of a server and AWS, showing user requests in blue and user events through SNS and SQS in orange. Then covers the request journey, tokens, sign-in pages, product contract, rate limits, security, events and build order.">
+<meta name="claude:search" content="System design guide for an API gateway and shared identity service in front of two products, topr and Blndr. Opens with an architecture diagram of Heroku and AWS, showing user requests in blue and user events through SNS and SQS in orange. Then covers the request journey, tokens, sign-in pages, product contract, rate limits, security, events and build order.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
@@ -138,7 +138,7 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
     <a href="#limits">Rate limits</a>
     <a href="#lockdown">Lockdown</a>
     <a href="#events">Events</a>
-    <a href="#vps">VPS budget</a>
+    <a href="#dyno">Dyno budget</a>
     <a href="#why">Why not X</a>
     <a href="#testing">Stress testing</a>
     <a href="#prod">Production upgrade</a>
@@ -148,16 +148,16 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
 
 <section id="map">
   <h2>The map</h2>
-  <p class="prose">Everything a user touches goes through one server. The products run on AWS Lambda, and AWS refuses any request the gateway didn't sign. Identity publishes its events to SNS, which puts a copy in each product's SQS queue.</p>
+  <p class="prose">Everything a user touches goes through one Heroku dyno. The products run on AWS Lambda, and AWS refuses any request the gateway didn't sign. Identity publishes its events to SNS, which puts a copy in each product's SQS queue.</p>
   <div class="map">
-    <svg viewBox="0 0 1000 700" role="img" aria-label="Web apps reach Caddy on the server, which passes requests to the gateway. The gateway sends sign-in traffic to identity, and signed product traffic to the topr and Blndr Lambdas on AWS. Identity stores its data in Neon and publishes user events to an SNS topic, which copies each one into an SQS queue for each product. Each queue invokes its product's Lambda.">
+    <svg viewBox="0 0 1000 700" role="img" aria-label="Web apps reach Heroku's router, which passes requests to the gateway. The gateway and identity run in one dyno. The gateway sends sign-in traffic to identity, and signed product traffic to the topr and Blndr Lambdas on AWS. Identity stores its data in Neon and publishes user events to an SNS topic, which copies each one into an SQS queue for each product. Each queue invokes its product's Lambda.">
       <defs>
         <marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="m-req"/></marker>
         <marker id="ae" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="m-evt"/></marker>
       </defs>
 
       <rect x="20" y="112" width="400" height="448" rx="18" class="s-vps"/>
-      <text x="44" y="142" class="t-zone">Your server</text>
+      <text x="44" y="142" class="t-zone">Heroku</text>
       <rect x="520" y="112" width="460" height="448" rx="18" class="s-aws"/>
       <text x="544" y="142" class="t-zone">AWS</text>
 
@@ -167,8 +167,8 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
       <text x="232" y="98" class="t-edge">HTTPS + token</text>
 
       <rect x="44" y="160" width="352" height="64" rx="12" class="s-box"/>
-      <text x="64" y="187" class="t-name">Caddy</text>
-      <text x="64" y="207" class="t-sub">HTTPS certificates, the only public door</text>
+      <text x="64" y="187" class="t-name">Heroku router</text>
+      <text x="64" y="207" class="t-sub">HTTPS certificates, the only way in</text>
       <path d="M220 224V262" class="e-req" marker-end="url(#ar)"/>
 
       <rect x="44" y="264" width="352" height="96" rx="12" class="s-hot"/>
@@ -232,23 +232,23 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
   <p class="prose">What happens when a logged-in user calls a product, say <code>POST /blndr/orders</code>.</p>
   <ol class="journey">
     <li><div><strong>The app sends the request</strong> <span class="where cloud">client</span><br>With the user's short-lived access token in the <code>Authorization</code> header.</div></li>
-    <li><div><strong>Caddy takes it</strong> <span class="where vps">VPS</span><br>It handles HTTPS and hands the request to the gateway.</div></li>
-    <li><div><strong>The gateway checks the token</strong> <span class="where vps">VPS</span><br>Signature, issuer, expiry, and that <code>blndr</code> is in the token's audience, using identity's public keys cached in memory. Identity isn't called. Bad token: 401. Wrong product: 403.</div></li>
-    <li><div><strong>The gateway checks the rate limit</strong> <span class="where vps">VPS</span><br>It bumps this user's counter in its own memory. Over the limit: 429.</div></li>
-    <li><div><strong>The gateway rewrites headers and signs</strong> <span class="where vps">VPS</span><br>It removes any <code>X-User-Id</code> the client sent, sets its own from the token, drops the <code>/blndr</code> prefix, and signs the request with its AWS key.</div></li>
+    <li><div><strong>Heroku's router takes it</strong> <span class="where vps">Heroku</span><br>It handles HTTPS and hands the request to the gateway.</div></li>
+    <li><div><strong>The gateway checks the token</strong> <span class="where vps">Heroku</span><br>Signature, issuer, expiry, and that <code>blndr</code> is in the token's audience, using identity's public keys cached in memory. Identity isn't called. Bad token: 401. Wrong product: 403.</div></li>
+    <li><div><strong>The gateway checks the rate limit</strong> <span class="where vps">Heroku</span><br>It bumps this user's counter in its own memory. Over the limit: 429.</div></li>
+    <li><div><strong>The gateway rewrites headers and signs</strong> <span class="where vps">Heroku</span><br>It removes any <code>X-User-Id</code> the client sent, sets its own from the token, drops the <code>/blndr</code> prefix, and signs the request with its AWS key.</div></li>
     <li><div><strong>AWS checks the signature</strong> <span class="where aws">AWS</span><br>Unsigned or wrongly signed requests are rejected before any product code runs.</div></li>
     <li><div><strong>The product takes over</strong> <span class="where aws">AWS</span><br>It gets the request with a trusted <code>X-User-Id</code>. What it does from there is up to the product.</div></li>
-    <li><div><strong>The response comes back</strong> <span class="where vps">VPS</span><br>Through the gateway and Caddy, logged with a request id.</div></li>
+    <li><div><strong>The response comes back</strong> <span class="where vps">Heroku</span><br>Through the gateway and Heroku's router, logged with a request id.</div></li>
   </ol>
-  <p class="prose">Sign-up and login are shorter: Caddy, the rate limit, then the gateway forwards <code>/auth/*</code>, and portl's pages under <code>/account/*</code>, to identity on the same VPS.</p>
+  <p class="prose">Sign-up and login are shorter: the router, the rate limit, then the gateway forwards <code>/auth/*</code>, and portl's pages under <code>/account/*</code>, to identity in the same dyno.</p>
 </section>
 
 <section id="pieces">
   <h2>The pieces</h2>
   <div class="pieces">
-    <div class="piece"><h3>Caddy <span class="where vps">VPS</span></h3><p>The only thing exposed to the internet. Gets and renews HTTPS certificates on its own and passes requests to the gateway.</p></div>
-    <div class="piece"><h3>Gateway <span class="where vps">VPS</span></h3><p>Hono. Checks tokens, enforces rate limits, signs requests to AWS. One instance, because the rate-limit counters are in its memory. Knows nothing about what the products do.</p></div>
-    <div class="piece"><h3>Identity <span class="where vps">VPS</span></h3><p>Hono + Better Auth. Owns every account and session, serves portl's sign-in pages, issues access tokens, publishes its public keys. Its own container, capped at one CPU core.</p></div>
+    <div class="piece"><h3>Heroku <span class="where vps">Heroku</span></h3><p>One Basic dyno, a container with two processes in it. Heroku's router gets and renews the HTTPS certificate and passes requests to the gateway, the only process it can reach. The gateway redirects plain HTTP itself.</p></div>
+    <div class="piece"><h3>Gateway <span class="where vps">Heroku</span></h3><p>Hono. Checks tokens, enforces rate limits, signs requests to AWS. One instance, because the rate-limit counters are in its memory. Knows nothing about what the products do.</p></div>
+    <div class="piece"><h3>Identity <span class="where vps">Heroku</span></h3><p>Hono + Better Auth. Owns every account and session, serves portl's sign-in pages, issues access tokens, publishes its public keys. Its own process beside the gateway, at a lower CPU priority.</p></div>
     <div class="piece"><h3>Neon <span class="where cloud">Neon</span></h3><p>Identity's Postgres database: users, sessions and the event outbox.</p></div>
     <div class="piece"><h3>SNS + SQS <span class="where aws">AWS</span></h3><p>Carry identity's user events to the products. One FIFO topic, and a FIFO queue for each product, so one that is down catches up later without holding up the others.</p></div>
     <div class="piece"><h3>The products <span class="where aws">AWS</span></h3><p>topr and Blndr, as Lambdas. Upstreams the gateway forwards to, and targets of an event source mapping that reads their queue. They build against the contract below.</p></div>
@@ -277,7 +277,7 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
     <li><div><strong>Log out</strong><br>Identity deletes the session. No new JWTs can be issued, and any existing one dies within 15 minutes.</div></li>
   </ol>
   <h3>Why both, and what JWKS is</h3>
-  <p class="prose">JWKS is just the URL where identity publishes its public keys. The gateway downloads them once and uses them to check every JWT's signature in microseconds. Sessions alone would mean asking identity on every request, putting a one-core container in the path of all traffic. JWTs alone would mean no real logout. Together, identity only sees logins and refreshes, and logout still works.</p>
+  <p class="prose">JWKS is just the URL where identity publishes its public keys. The gateway downloads them once and uses them to check every JWT's signature in microseconds. Sessions alone would mean asking identity on every request, putting a process that shares one small dyno in the path of all traffic. JWTs alone would mean no real logout. Together, identity only sees logins and refreshes, and logout still works.</p>
   <h3>Multiple sessions per user</h3>
   <p class="prose">Each login gets its own session: phone and laptop are two rows. Logging out on one leaves the other alone, and Better Auth can list a user's sessions and revoke one, all, or all but the current one. Expired rows pile up, especially during load tests, so add a nightly cleanup if Better Auth doesn't remove them on its own, and consider capping sessions per user.</p>
   <h3>What's in an access token</h3>
@@ -297,8 +297,8 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
   <h3>The flow</h3>
   <ol class="journey">
     <li><div><strong>The product sends the user to portl</strong> <span class="where cloud">client</span><br>A "Sign in with portl" button goes to <code>/account/sign-in?product=blndr&amp;return_to=https://blndr.yourdomain.com/where-they-were</code>.</div></li>
-    <li><div><strong>portl looks for a session</strong> <span class="where vps">VPS</span><br>None: the sign-in page, with email and password, Google, and links to sign up or reset a password. Signed in from another product: "Continue to Blndr as sara@example.com", with a way to use a different account. Signed in and already using Blndr: no page, straight back.</div></li>
-    <li><div><strong>portl opens the product and sends them back</strong> <span class="where vps">VPS</span><br>Signing in or continuing adds <code>blndr</code> to the user's products, which is the token's <code>aud</code>, then redirects to <code>return_to</code>.</div></li>
+    <li><div><strong>portl looks for a session</strong> <span class="where vps">Heroku</span><br>None: the sign-in page, with email and password, Google, and links to sign up or reset a password. Signed in from another product: "Continue to Blndr as sara@example.com", with a way to use a different account. Signed in and already using Blndr: no page, straight back.</div></li>
+    <li><div><strong>portl opens the product and sends them back</strong> <span class="where vps">Heroku</span><br>Signing in or continuing adds <code>blndr</code> to the user's products, which is the token's <code>aud</code>, then redirects to <code>return_to</code>.</div></li>
     <li><div><strong>The product gets a token</strong> <span class="where cloud">client</span><br>Its page calls <code>/auth/token</code> with the session cookie, as in <a href="#tokens">Sessions and tokens</a>.</div></li>
   </ol>
   <p class="prose">Signing out happens on portl too: <code>/account/sign-out?product=…&amp;return_to=…</code>. It ends the session, so the user is signed out of every product in that browser, and the page says so.</p>
@@ -389,9 +389,10 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
   <div class="two">
     <div class="piece"><div class="label">The products</div><h3>IAM auth on function URLs</h3><p>The URLs are public, but AWS rejects any request not signed by the gateway's AWS identity, which may invoke those URLs and nothing else. Locked down by identity, not by network.</p></div>
     <div class="piece"><div class="label">The events</div><h3>IAM on the topic</h3><p>Only identity's IAM user may publish to <code>identity-user-events.fifo</code>, and it may do nothing else; the topic's policy refuses everyone else, whatever their own permissions say. Each queue takes messages from that topic only. A product can never publish a fake <code>user.created</code>.</p></div>
-    <div class="piece"><div class="label">The VPS</div><h3>Tailscale for admin access</h3><p>SSH and other admin tools are reachable only over your private Tailscale network. The only public ports are Caddy's 80 and 443.</p></div>
+    <div class="piece"><div class="label">The dyno</div><h3>One way in, secrets split</h3><p>Only the gateway's port is reachable. Heroku gives the dyno every secret, and the start script passes each process only its own. That guards against mistakes, not a full break-in: both run as the same user, so code running in one could read the other's. Two dynos would separate them, and cost twice as much.</p></div>
+    <div class="piece"><div class="label">The logs</div><h3>Heroku's router logs URLs</h3><p>Our own logs leave out query strings, but the router's lines have the full path and query, and can't be changed. So no lasting secret may be in a URL. Google's sign-in code is in one, but works once and only with our client secret.</p></div>
   </div>
-  <div class="note"><strong>The key that matters most:</strong> the gateway's AWS credentials can call the products as any user. Keep them in the VPS environment, never in the repo, with a least-privilege policy, and rotate them.</div>
+  <div class="note"><strong>The key that matters most:</strong> the gateway's AWS credentials can call the products as any user. Keep them in Heroku's config vars, never in the repo, with a least-privilege policy, and rotate them.</div>
   <h3>Rules that must always hold</h3>
   <ol class="prose">
     <li>No request reaches a product without a valid token whose audience names that product.</li>
@@ -425,18 +426,17 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
   <p class="prose">SNS and SQS keep no history: a message is gone once handled, and a new product's queue starts empty. The last 7 days can be published again from the outbox.</p>
 </section>
 
-<section id="vps">
-  <h2>The VPS budget</h2>
-  <div class="note"><strong>Oracle halved its free tier in 2026.</strong> The free Arm allowance is now 2 OCPUs and 12 GB of RAM, down from 4 and 24. Create the instance within the new limits; some instances above them were disabled.</div>
+<section id="dyno">
+  <h2>The dyno budget</h2>
+  <div class="note"><strong>Heroku's student credit is $13 a month for 24 months.</strong> A Basic dyno is $7. After that it's $7 a month, or a move: the image runs anywhere that runs containers.</div>
   <div class="table-wrap"><table>
-    <thead><tr><th>Container</th><th>Rough memory</th><th>CPU</th></tr></thead>
+    <thead><tr><th>Measured locally</th><th>Memory, of 512 MB</th></tr></thead>
     <tbody>
-      <tr><td>Caddy</td><td>~50 MB</td><td>Light</td></tr>
-      <tr><td>Gateway</td><td>~100 MB</td><td>Grows with traffic</td></tr>
-      <tr><td>Identity + relay</td><td>~200 MB</td><td>Heavy on login: capped at 1 core</td></tr>
+      <tr><td>Both processes, idle</td><td>~80 MB</td></tr>
+      <tr><td>Peak, with 60 sign-ups at once</td><td>~400 MB</td></tr>
     </tbody>
   </table></div>
-  <p class="prose">Everything fits in about 350 MB, so a much smaller server would do. On this one, Oracle may reclaim an Always Free instance whose CPU, network and memory all stay under 20% for a week. Memory is never the problem. CPU is: password hashing is slow on purpose, so a burst of logins eats cores. The cap stops logins from starving the gateway. Hitting the 2-core ceiling in a load test is expected, and finding where it is counts as a result.</p>
+  <p class="prose">CPU is the limit to watch: password hashing is slow on purpose, and the dyno has only a share of a core. Identity runs at a lower priority, so a burst of logins slows logins before it slows the gateway. If either process stops, the dyno restarts. Heroku also restarts it about once a day, which costs a few seconds and resets the rate-limit counts.</p>
 </section>
 
 <section id="why">
@@ -452,12 +452,12 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
       <tr><td>POSTing events to each product</td><td>Each product needs an events route the gateway must keep clients away from, and the relay has to track delivery per product.</td></tr>
       <tr><td>Upstash</td><td>Billed per command; a 10-minute test can pass the free month. Counters in the gateway's memory are free and closer.</td></tr>
       <tr><td>Redis for rate limits, with two gateways</td><td>One more service, and a rule for when it's down, to protect counters that last a minute. Both gateways would sit on the same machine, so the second adds little safety. Worth it once there is a second machine.</td></tr>
-      <tr><td>NGINX / Traefik</td><td>Both fine. Caddy gives automatic HTTPS in three lines of config.</td></tr>
+      <tr><td>Our own server (Oracle, Google Cloud, a VPS)</td><td>Oracle's free machines were never available, Google charges for the public address, and either one is ours to patch, with Caddy for HTTPS and Tailscale for admin access. The student credit covers a dyno.</td></tr>
       <tr><td>Fastify / Express</td><td>Hono uses web-standard requests, so Better Auth and fetch-based signing plug in directly.</td></tr>
       <tr><td>Each product's own login screens</td><td>Two forms that look different read as two accounts, both products build the same screens, and reset and verification emails have no one page to link to.</td></tr>
       <tr><td>A separate login host</td><td>An <code>accounts.</code> host would need the session cookie shared across subdomains so the API host sees it too. Pages on the API host keep the cookie on one host.</td></tr>
       <tr><td>Sessions only</td><td>Every request would need identity. Fine on one box, but identity becomes the bottleneck under load.</td></tr>
-      <tr><td>SST / Pulumi</td><td>Their strengths are Lambda components, stages and live Lambda development. Here there is one server, so one stage, and one stub Lambda; the rest is Oracle, Tailscale and Neon, whose Terraform providers are the originals. Terraform describes it plainly and shows the plan before changing anything.</td></tr>
+      <tr><td>SST / Pulumi</td><td>Their strengths are Lambda components, stages and live Lambda development. Here there is one stage and one stub Lambda; the rest is Neon. Terraform describes it plainly and shows the plan before changing anything.</td></tr>
       <tr><td>Tailscale for the products</td><td>Function URLs are always public, and Lambdas aren't machines on a network. A private path needs paid AWS pieces.</td></tr>
     </tbody>
   </table></div>
@@ -466,11 +466,11 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
 <section id="testing">
   <h2>Stress testing</h2>
   <ul class="prose">
-    <li><strong>Run k6 from another machine.</strong> On the VPS itself, the load generator fights your services for the same two cores and the numbers mean nothing.</li>
+    <li><strong>Run k6 from your own machine</strong>, against the dyno. Against the local stack, the load generator fights your services for the same CPU and the numbers mean little.</li>
     <li><strong>Test the gateway's paths:</strong> a login storm, token refreshes, rejected tokens, and authenticated traffic from many users.</li>
     <li><strong>Record every run:</strong> requests per second, p95 latency added by the gateway, error rate, and rate-limit rejections.</li>
     <li><strong>Watch the AWS bill.</strong> Traffic that passes the gateway invokes Lambdas, which are billed per request. Set a budget alert before the first big run, or point load tests at a stub upstream.</li>
-    <li><strong>Things to look for:</strong> where the 2 cores saturate, whether limits hold under load, how identity copes with a login spike, queue age during a sign-up burst, and JWKS refetches.</li>
+    <li><strong>Things to look for:</strong> where the dyno's CPU share saturates, whether limits hold under load, how identity copes with a login spike, queue age during a sign-up burst, and JWKS refetches.</li>
   </ul>
 </section>
 
@@ -480,7 +480,7 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
   <ul class="prose">
     <li><strong>Go fully private:</strong> gateway and identity inside AWS, products in a VPC, nothing reachable from the internet except the front door.</li>
     <li><strong>Swap the gateway</strong> for AWS API Gateway (HTTP API) with its JWT authorizer.</li>
-    <li><strong>More than one machine</strong> for the gateway, so one server going down isn't an outage. The rate-limit counters then move to a shared store.</li>
+    <li><strong>Separate dynos</strong> for the gateway and identity, and more than one gateway, so a restart isn't an outage. The rate-limit counters then move to a shared store.</li>
     <li><strong>Replace long-lived AWS keys</strong> with certificate-based IAM Roles Anywhere.</li>
     <li><strong>Private database access</strong> for identity instead of Neon over the public internet.</li>
   </ul>
@@ -489,19 +489,19 @@ footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--lin
 <section id="build">
   <h2>Build order</h2>
   <ol class="journey">
-    <li><div><strong>Skeleton</strong><br>Monorepo, CI, the VPS with Caddy and Docker Compose, Tailscale for SSH, and one stub Lambda behind an IAM-auth function URL. The cloud resources are Terraform in <code>infra/cloud/</code>.</div></li>
+    <li><div><strong>Skeleton</strong><br>Monorepo, CI, the Heroku app and its image, and one stub Lambda behind an IAM-auth function URL. The cloud resources are Terraform in <code>infra/cloud/</code>.</div></li>
     <li><div><strong>Identity</strong><br>Better Auth with email and password, sessions, the JWT plugin and its public keys, a Neon database, and the shared <code>auth-contract</code> package.</div></li>
     <li><div><strong>Gateway</strong><br>Routing, token checks, header rewriting, signing to the stub Lambda, request ids.</div></li>
-    <li><div><strong>Rate limits</strong><br>Counters in the gateway's memory, one gateway behind Caddy, first k6 baseline.</div></li>
+    <li><div><strong>Rate limits</strong><br>Counters in the gateway's memory, one gateway, first k6 baseline.</div></li>
     <li><div><strong>Events</strong><br>Outbox, the SNS topic with a queue for the stub, the relay publishing to <code>identity-user-events.fifo</code>, and the stub Lambda's handler for the batches an event source mapping sends. Locally, the stub takes identity's SNS calls itself and calls that handler the way AWS would.</div></li>
     <li><div><strong>Publish the contract</strong><br>Write down the headers, event shapes and rules above so the products can build against them.</div></li>
     <li><div><strong>portl's pages</strong><br>Sign-in, sign-up, "Continue as" and sign-out in identity, the <code>return_to</code> checks, CORS for product origins and the page-load limit in the gateway. Then the product contract changes: products send users to portl instead of calling sign-in themselves.</div></li>
-    <li><div><strong>Hardening</strong><br>Key rotation drills, session cleanup, dashboards, Google login, sending email with the password-reset and verification pages, the full load test.</div></li>
+    <li><div><strong>Hardening</strong><br>Key rotation drills, session cleanup, dashboards, Google login, sending email with the password-reset and verification pages (their links must keep the token out of the path and query, which Heroku's router logs), the full load test.</div></li>
   </ol>
 </section>
 
 <footer>
-  Sources for prices and limits: <a href="https://docs.oracle.com/iaas/Content/FreeTier/resourceref.htm">Oracle Always Free</a>, <a href="https://aws.amazon.com/api-gateway/pricing/">AWS API Gateway pricing</a>, <a href="https://upstash.com/pricing/redis">Upstash pricing</a>, <a href="https://better-auth.com/docs/plugins">Better Auth plugins</a>, <a href="https://aws.amazon.com/sqs/pricing/">AWS SQS pricing</a>. Checked November 2026; free tiers change, so recheck before relying on them. Events moved from Redpanda to SNS and SQS in December 2026. Rate limits moved from Redis to the gateway's memory, and from two gateways to one, in December 2026.
+  Sources for prices and limits: <a href="https://devcenter.heroku.com/articles/dyno-types">Heroku dynos</a>, <a href="https://www.heroku.com/github-students">Heroku for students</a>, <a href="https://aws.amazon.com/api-gateway/pricing/">AWS API Gateway pricing</a>, <a href="https://upstash.com/pricing/redis">Upstash pricing</a>, <a href="https://better-auth.com/docs/plugins">Better Auth plugins</a>, <a href="https://aws.amazon.com/sqs/pricing/">AWS SQS pricing</a>. Checked November 2026; free tiers change, so recheck before relying on them. Events moved from Redpanda to SNS and SQS in December 2026. Rate limits moved from Redis to the gateway's memory, and from two gateways to one, in December 2026. Hosting moved from an Oracle server to one Heroku dyno in December 2026.
 </footer>
 </div>
 

@@ -1,88 +1,63 @@
-# On the server (docs/deploy.md): docker compose -f compose.yaml up -d --build
-# Each service is given only the variables it needs: identity no key that can invoke
-# products, the gateway no database or secret.
+# Local development and CI only: production is Heroku (docs/deploy.md).
+# Values are fixed here so that real ones in .env are not used by a local stack.
 
-# Docker keeps container logs for good unless told otherwise.
-x-logging: &logging
-    driver: json-file
-    options:
-        max-size: 10m
-        max-file: "5"
+x-aws: &aws
+    AWS_REGION: us-east-1
+    AWS_ACCESS_KEY_ID: local
+    AWS_SECRET_ACCESS_KEY: local-only-not-a-real-key
+
+x-events: &events
+    EVENTS_TOPIC_ARN: arn:aws:sns:us-east-1:000000000000:identity-user-events.fifo
+    EVENTS_AWS_ACCESS_KEY_ID: local-events
+    EVENTS_AWS_SECRET_ACCESS_KEY: local-only-not-a-real-key
 
 services:
-    caddy:
-        image: caddy:2-alpine
-        restart: unless-stopped
-        logging: *logging
+    # The image Heroku runs, with the memory of a Basic dyno.
+    app:
+        build:
+            context: .
+            target: app
+        mem_limit: 512m
         depends_on:
-            - gateway
+            postgres:
+                condition: service_healthy
         ports:
-            - "80:80"
-            - "443:443"
+            - "127.0.0.1:3000:3000"
         environment:
-            API_DOMAIN: ${API_DOMAIN:-localhost}
-        volumes:
-            - ./infra/Caddyfile:/etc/caddy/Caddyfile:ro
-            - caddy_data:/data
-            - caddy_config:/config
-
-    # Only one: rate limits are counted in its memory, so a second would double every limit.
-    gateway:
-        build:
-            context: .
-            dockerfile: infra/Dockerfile
-            args:
-                PACKAGE: gateway
-        restart: unless-stopped
-        logging: *logging
-        # So that SIGTERM stops the process instead of being ignored by PID 1.
-        init: true
-        depends_on:
-            - identity
-        environment:
-            GATEWAY_PORT: "3000"
-            IDENTITY_URL: http://identity:3001
-            # Caddy is the only way in (no published port), so its X-Forwarded-For is the client's address.
-            TRUST_PROXY: "true"
-            BETTER_AUTH_URL: ${BETTER_AUTH_URL:-}
-            TOPR_URL: ${TOPR_URL:-}
-            BLNDR_URL: ${BLNDR_URL:-}
-            TOPR_WEB_ORIGIN: ${TOPR_WEB_ORIGIN:-}
-            BLNDR_WEB_ORIGIN: ${BLNDR_WEB_ORIGIN:-}
-            AWS_REGION: ${AWS_REGION:-}
-            AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
-            AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
-            AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
-
-    identity:
-        build:
-            context: .
-            dockerfile: infra/Dockerfile
-            args:
-                PACKAGE: identity
-        restart: unless-stopped
-        logging: *logging
-        init: true
-        # Spec: password hashing must not starve the gateway.
-        cpus: 1
-        environment:
-            IDENTITY_PORT: "3001"
-            DATABASE_URL: ${DATABASE_URL:-}
+            <<: [*aws, *events]
+            PORT: "3000"
+            BETTER_AUTH_URL: http://localhost:3000/auth
             BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-}
-            BETTER_AUTH_URL: ${BETTER_AUTH_URL:-}
-            TRUSTED_ORIGINS: ${TRUSTED_ORIGINS:-}
-            TOPR_WEB_ORIGIN: ${TOPR_WEB_ORIGIN:-}
-            BLNDR_WEB_ORIGIN: ${BLNDR_WEB_ORIGIN:-}
-            # Only after the secret has been rotated (docs/key-rotation.md).
-            BETTER_AUTH_SECRETS: ${BETTER_AUTH_SECRETS:-}
-            # Google login is on when both are set.
-            GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
-            GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
-            # Unset, user events stay in the outbox.
-            EVENTS_TOPIC_ARN: ${EVENTS_TOPIC_ARN:-}
-            EVENTS_AWS_ACCESS_KEY_ID: ${EVENTS_AWS_ACCESS_KEY_ID:-}
-            EVENTS_AWS_SECRET_ACCESS_KEY: ${EVENTS_AWS_SECRET_ACCESS_KEY:-}
+            DATABASE_URL: postgres://portl:portl@postgres:5432/portl
+            TOPR_WEB_ORIGIN: http://localhost:5174
+            BLNDR_WEB_ORIGIN: http://localhost:5175
+            TOPR_URL: http://stub:3002
+            BLNDR_URL: http://stub:3002
+            # The stub stands in for SNS, the queue and the event source mapping.
+            EVENTS_ENDPOINT: http://stub:3003
 
-volumes:
-    caddy_data:
-    caddy_config:
+    stub:
+        build:
+            context: .
+            target: stub
+        init: true
+        environment:
+            <<: [*aws, *events]
+            STUB_HOST: 0.0.0.0
+            STUB_PORT: "3002"
+            STUB_EVENTS_PORT: "3003"
+
+    postgres:
+        image: postgres:17-alpine
+        healthcheck:
+            # Over TCP: while a new volume is set up, a temporary server already answers on the socket.
+            test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "portl", "-d", "portl"]
+            interval: 2s
+            timeout: 3s
+            retries: 30
+        environment:
+            POSTGRES_USER: portl
+            POSTGRES_PASSWORD: portl
+            POSTGRES_DB: portl
+        ports:
+            - "127.0.0.1:5433:5432"

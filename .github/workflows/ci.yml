@@ -21,7 +21,7 @@ jobs:
                     POSTGRES_PASSWORD: portl
                     POSTGRES_DB: portl
                 ports:
-                    # The port compose.override.yaml uses locally.
+                    # The port compose.yaml uses locally.
                     - 5433:5432
                 options: >-
                     --health-cmd "pg_isready -U portl"
@@ -51,28 +51,20 @@ jobs:
             # No backend and no credentials: this checks the code, not the cloud.
             - run: terraform -chdir=infra/cloud/core init -backend=false && terraform -chdir=infra/cloud/core validate
 
-    # The server is Arm, and `check` runs nothing from the images.
+    # The image Heroku runs, which `check` does not build.
     stack:
-        runs-on: ubuntu-24.04-arm
+        runs-on: ubuntu-latest
         steps:
             - uses: actions/checkout@v6
               with:
                   persist-credentials: false
-            - name: Make a throwaway .env
-              run: |
-                  {
-                      echo "BETTER_AUTH_SECRET=$(openssl rand -base64 32)"
-                      echo "TOPR_WEB_ORIGIN=http://localhost:5174"
-                      echo "BLNDR_WEB_ORIGIN=http://localhost:5175"
-                  } > .env
-            - name: Check the server's Compose file alone
-              run: docker compose -f compose.yaml config --quiet
+            - run: echo "BETTER_AUTH_SECRET=$(openssl rand -base64 32)" > .env
             - run: docker compose build
             - name: Migrate
-              run: docker compose run --rm -T identity bun src/migrate.ts
+              run: docker compose run --rm -T app bun packages/identity/src/migrate.ts
             - run: docker compose up -d
-            - name: Wait for Caddy and a gateway
-              run: curl -kfsS --retry 30 --retry-delay 2 --retry-all-errors https://localhost/.well-known/jwks.json
-            - run: CURL_INSECURE=1 infra/smoke.sh https://localhost
+            - name: Wait for the gateway
+              run: curl -fsS --retry 30 --retry-delay 2 --retry-all-errors http://localhost:3000/.well-known/jwks.json
+            - run: infra/smoke.sh http://localhost:3000
             - if: failure()
               run: docker compose logs --no-color

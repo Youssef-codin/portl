@@ -54,7 +54,7 @@ broad IAM policy. Any of them can set `X-User-Id` to anyone.
 | blndr    | `/blndr` |
 
 A new product is a change on our side: its name in `PRODUCTS` (`packages/auth-contract`), its prefix in
-`packages/gateway/src/routes.ts`, `<NAME>_URL` in the environment and in `compose.yaml`, invoke permission
+`packages/gateway/src/routes.ts`, `<NAME>_URL` in the environment, `packages/dyno/src/env.ts` and `compose.yaml`, invoke permission
 in the gateway's IAM policy, and a redeploy of the gateway and identity. To read events from another AWS
 account, that account's id in `event_subscriber_accounts` too.
 

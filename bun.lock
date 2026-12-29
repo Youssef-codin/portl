@@ -33,6 +33,9 @@
     "packages/auth-contract": {
       "name": "@portl/auth-contract",
     },
+    "packages/dyno": {
+      "name": "@portl/dyno",
+    },
     "packages/gateway": {
       "name": "@portl/gateway",
       "dependencies": {
@@ -162,6 +165,8 @@
     "@portl/account-web": ["@portl/account-web@workspace:packages/account-web"],
 
     "@portl/auth-contract": ["@portl/auth-contract@workspace:packages/auth-contract"],
+
+    "@portl/dyno": ["@portl/dyno@workspace:packages/dyno"],
 
     "@portl/gateway": ["@portl/gateway@workspace:packages/gateway"],
 

@@ -6,7 +6,7 @@ API gateway and shared identity for topr and Blndr. Bun monorepo:
 - `packages/identity`: Hono + Better Auth on Postgres (Neon), plus the outbox relay.
 - `packages/auth-contract`: claims, headers and event shapes shared by both and by products.
 - `packages/stub-product`: stand-in Lambda for a product.
-- `infra/`: Caddy and server setup.
+- `infra/`: a smoke test, the list of production variables, and Terraform for Neon and AWS.
 
 The spec is [docs/system-guide.html](docs/system-guide.html). Read it before writing a feature. Follow its
 build order. If the code has to differ from it, say so in the PR description.
@@ -41,6 +41,6 @@ build order. If the code has to differ from it, say so in the PR description.
 
 ## Cloud
 
-- Accounts exist for Oracle, AWS, Neon and Tailscale. Develop and test locally.
+- Accounts exist for Heroku, AWS and Neon. Develop and test locally.
 - Ask before creating, changing or deploying anything in them, or running load against them.
-- Secrets live in `.env` or on the server, never in the repo.
+- Secrets live in `.env` or in Heroku's config vars, never in the repo.

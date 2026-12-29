@@ -3,7 +3,7 @@
 One login shared by topr and Blndr, and one front door for every request.
 The design is in [docs/system-guide.html](docs/system-guide.html).
 Teams building a product start at [docs/product-contract.md](docs/product-contract.md).
-Setting up a server is in [docs/deploy.md](docs/deploy.md), and its cloud resources are Terraform in [infra/cloud/](infra/cloud/).
+Deploying to Heroku is in [docs/deploy.md](docs/deploy.md), and the Neon and AWS resources are Terraform in [infra/cloud/](infra/cloud/).
 
 ## Develop
 
@@ -24,20 +24,15 @@ to use another server.
 
 ## The whole stack in Compose
 
-Caddy, the gateway, identity (capped at one CPU), and locally Postgres and the stub. Needs
-`BETTER_AUTH_SECRET` in `.env` and ports 80 and 443 free.
+The image that Heroku runs, with the gateway and identity in one container (`packages/dyno` starts both) and a Basic
+dyno's 512 MB, plus Postgres and the stub. Needs `BETTER_AUTH_SECRET` in `.env` and port 3000 free.
 
 ```sh
 docker compose build
-docker compose run --rm identity bun src/migrate.ts
+docker compose run --rm app bun packages/identity/src/migrate.ts
 docker compose up -d
-curl -k https://localhost/.well-known/jwks.json   # Caddy's certificate for localhost is self-signed
+infra/smoke.sh http://localhost:3000
 ```
-
-`compose.override.yaml` points this local stack at the local Postgres and stub, whatever `.env` says. On a
-server, leave it out: `docker compose -f compose.yaml up -d --build` (all the steps are in
-[docs/deploy.md](docs/deploy.md)). `infra/smoke.sh https://localhost` checks a running stack; locally, prefix
-it with `CURL_INSECURE=1`.
 
 ## Gateway
 
@@ -67,10 +62,10 @@ gateway: each would keep its own counts, and two would double every limit. A res
 | `/pay/*`                                                      | user id     | 120            |
 | `/blndr/*`                                                    | user id     | 120            |
 
-An IPv6 address counts as its /64. `GET /healthz` is for Caddy's own checks and is not reachable through it.
+An IPv6 address counts as its /64.
 
 To add a product: its name in `PRODUCTS` (auth-contract), its prefix in `gateway/src/routes.ts`, and
-`<NAME>_URL` in the environment (and in `compose.yaml`).
+`<NAME>_URL` in the environment, in `packages/dyno/src/env.ts` and in `compose.yaml`.
 
 ## Stub product
 

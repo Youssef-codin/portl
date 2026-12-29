@@ -37,7 +37,7 @@ afterAll(async () => {
     await identity.close();
 });
 
-/** Each test client gets its own address, as Caddy would report it, and so its own rate limit. */
+/** Each test client gets its own address, as Heroku's router would report it, and so its own rate limit. */
 function auth(ip: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
     return gateway.call(`/auth${path}`, {
         method: body === undefined ? 'GET' : 'POST',

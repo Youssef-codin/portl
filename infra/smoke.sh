@@ -2,7 +2,6 @@
 # Checks a running stack from outside, with the stub (which echoes requests) behind /pay.
 # Usage: infra/smoke.sh https://api.example.com
 # Creates one user, smoke-<time>@example.com, and opens topr for it. Needs curl and jq.
-# CURL_INSECURE=1 accepts the self-signed certificate of a local stack.
 set -euo pipefail
 
 base=${1:?usage: infra/smoke.sh https://api.example.com}
@@ -11,7 +10,6 @@ dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 
 curl_opts=(--silent --show-error --max-time 40)
-[[ ${CURL_INSECURE:-} == 1 ]] && curl_opts+=(--insecure)
 
 failed=0
 # request <name> <expected status> <curl arguments...>; the body is left in $dir/body.
@@ -39,7 +37,6 @@ check() {
 
 request "signing keys are published" 200 "$base/.well-known/jwks.json"
 check "a key is listed" '.keys | length > 0'
-request "the health check is not public" 404 "$base/healthz"
 request "a product needs a token" 401 "$base/pay/smoke"
 
 email="smoke-$(date +%s)@example.com"

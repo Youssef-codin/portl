@@ -1,0 +1,9 @@
+# https://devcenter.heroku.com/articles/build-docker-images-heroku-yml
+build:
+    docker:
+        web: Dockerfile
+# Before each new version starts. If it fails, the old version keeps running.
+release:
+    image: web
+    command:
+        - bun packages/identity/src/migrate.ts
